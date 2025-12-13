@@ -1,0 +1,35 @@
+/* POLYMORPH - Base Styles */
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+}
+
+:root {
+    --color-primary: #ff6b9d;
+    --color-secondary: #c44fff;
+    --color-tertiary: #6b8bff;
+    --color-target: #6bffb4;
+    --color-warning: #ffb86b;
+    --color-danger: #ff6b6b;
+    --color-corruption: #ff3366;
+    --color-bg: #03030a;
+}
+
+body {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--color-bg);
+    font-family: 'Orbitron', sans-serif;
+    overflow: hidden;
+    touch-action: none;
+}
+
+#gameCanvas {
+    cursor: crosshair;
+    touch-action: none;
+}
