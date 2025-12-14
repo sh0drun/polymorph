@@ -1,9 +1,10 @@
 import { CANVAS_SIZE, COLORS, POLYGON_RADIUS, BALL, CORRUPTION, STAGES } from './config.js';
 import { createBall, updateBall, drawBall } from './entities/ball.js';
 import { checkBallCollision } from './physics.js';
-import { getTarget, spawnTarget, updateTarget, onTargetHit } from './systems/target.js';
+import { getTarget, spawnTarget, updateTarget } from './systems/target.js';
 import { getCorruption, resetCorruption, addCorruption, reduceCorruption, updatePassiveCorruption } from './systems/corruption.js';
-import { getEssence, resetEssence, addEssence, calculateHitReward, updateCombo, breakCombo } from './systems/essence.js';
+import { getEssence, resetEssence, resetStageEssence, addEssence, calculateHitReward, updateCombo, breakCombo } from './systems/essence.js';
+import { getActiveBlessings, resetBlessings, hasBlessing, addBlessing, getRandomBlessingChoices } from './systems/blessings.js';
 
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
@@ -19,7 +20,8 @@ let currentStage = 0;
 let ball = createBall(centerX, centerY);
 let pushCooldown = 0;
 let time = 0;
-let gameOver = false;
+let gameState = 'playing'; // playing, blessing, victory, defeat
+let blessingChoices = [];
 
 function getPolygonVertices() {
     const vertices = [];
@@ -46,7 +48,6 @@ function drawPolygon() {
         const v2 = vertices[(i + 1) % vertices.length];
         const isTarget = i === target.segment;
 
-        // Wobble at high corruption
         let drawV1 = { ...v1 };
         let drawV2 = { ...v2 };
         if (corruptionEffect > 0.3) {
@@ -99,70 +100,238 @@ function drawPolygon() {
 }
 
 function drawHUD() {
-    const { essence, combo } = getEssence();
+    const { essence, stageEssence, combo } = getEssence();
     const { value: corruption } = getCorruption();
     const target = getTarget();
+    const stage = STAGES[currentStage];
 
     ctx.font = '700 14px Orbitron, sans-serif';
     ctx.textAlign = 'left';
 
-    // Essence
     ctx.fillStyle = '#fff';
     ctx.fillText(`ESSENCE: ${essence}`, 20, 30);
 
-    // Combo
     if (combo > 1) {
         ctx.fillStyle = COLORS.target;
         ctx.fillText(`×${combo} COMBO`, 20, 50);
     }
 
-    // Stage
     ctx.fillStyle = 'rgba(255,255,255,0.5)';
     ctx.font = '400 10px Orbitron, sans-serif';
-    ctx.fillText(`STAGE ${currentStage + 1} - ${STAGES[currentStage].name}`, 20, 70);
+    ctx.fillText(`STAGE ${currentStage + 1} - ${stage.name}`, 20, 70);
 
-    // Corruption bar (right side)
+    // Evolution progress bar
+    const evoProgress = Math.min(1, stageEssence / stage.targetEssence);
+    ctx.fillStyle = 'rgba(255,255,255,0.1)';
+    ctx.fillRect(20, 78, 100, 4);
+    ctx.fillStyle = COLORS.primary;
+    ctx.fillRect(20, 78, 100 * evoProgress, 4);
+
+    // Active blessings
+    const blessings = getActiveBlessings();
+    if (blessings.length > 0) {
+        ctx.font = '16px sans-serif';
+        blessings.forEach((b, i) => {
+            ctx.fillText(b.icon, 20 + i * 24, 110);
+        });
+    }
+
+    // Corruption
     ctx.textAlign = 'right';
     ctx.fillStyle = corruption > 50 ? COLORS.danger : COLORS.corruption;
     ctx.font = '700 12px Orbitron, sans-serif';
     ctx.fillText(`${Math.round(corruption)}%`, CANVAS_SIZE - 20, 30);
 
     const barWidth = 100;
-    const barHeight = 6;
-    const barX = CANVAS_SIZE - 20 - barWidth;
-    const barY = 38;
-
     ctx.fillStyle = 'rgba(255,255,255,0.1)';
-    ctx.fillRect(barX, barY, barWidth, barHeight);
-
+    ctx.fillRect(CANVAS_SIZE - 20 - barWidth, 38, barWidth, 6);
     ctx.fillStyle = corruption > 80 ? COLORS.danger : corruption > 50 ? COLORS.warning : COLORS.corruption;
-    ctx.fillRect(barX, barY, (corruption / 100) * barWidth, barHeight);
+    ctx.fillRect(CANVAS_SIZE - 20 - barWidth, 38, (corruption / 100) * barWidth, 6);
 
-    // Target timer bar (bottom)
+    // Form name
+    ctx.fillStyle = 'rgba(255,255,255,0.5)';
+    ctx.font = '400 10px Orbitron, sans-serif';
+    ctx.fillText(stage.formName, CANVAS_SIZE - 20, 60);
+
+    // Target timer
     const timerWidth = 200;
     const timerX = (CANVAS_SIZE - timerWidth) / 2;
-    const timerY = CANVAS_SIZE - 30;
     const progress = target.timer / target.duration;
 
     ctx.fillStyle = 'rgba(255,255,255,0.1)';
-    ctx.fillRect(timerX, timerY, timerWidth, 4);
+    ctx.fillRect(timerX, CANVAS_SIZE - 30, timerWidth, 4);
 
     let timerColor = COLORS.target;
     if (progress < 0.2) timerColor = COLORS.danger;
     else if (progress < 0.4) timerColor = COLORS.warning;
 
     ctx.fillStyle = timerColor;
-    ctx.fillRect(timerX, timerY, timerWidth * progress, 4);
+    ctx.fillRect(timerX, CANVAS_SIZE - 30, timerWidth * progress, 4);
+}
+
+function drawBlessingChoice() {
+    ctx.fillStyle = 'rgba(3,3,10,0.95)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.textAlign = 'center';
+    ctx.font = '400 12px Orbitron, sans-serif';
+    ctx.fillStyle = 'rgba(255,255,255,0.4)';
+    ctx.fillText('EVOLUTION COMPLETE', centerX, 120);
+
+    ctx.font = '700 24px Orbitron, sans-serif';
+    ctx.fillStyle = '#fff';
+    ctx.fillText(`YOU ARE NOW ${STAGES[currentStage].formName.toUpperCase()}`, centerX, 160);
+
+    ctx.font = '400 14px Orbitron, sans-serif';
+    ctx.fillStyle = 'rgba(255,255,255,0.6)';
+    ctx.fillText('Choose a blessing (press 1, 2, or 3)', centerX, 200);
+
+    const cardWidth = 180;
+    const cardGap = 20;
+    const totalWidth = cardWidth * 3 + cardGap * 2;
+    const startX = (CANVAS_SIZE - totalWidth) / 2;
+
+    blessingChoices.forEach((blessing, i) => {
+        const x = startX + i * (cardWidth + cardGap);
+        const y = 240;
+
+        const typeColors = {
+            comfort: COLORS.target,
+            power: COLORS.primary,
+            weird: COLORS.secondary
+        };
+        const color = typeColors[blessing.type];
+
+        ctx.fillStyle = 'rgba(255,255,255,0.03)';
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(x, y, cardWidth, 220, 10);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.font = '32px sans-serif';
+        ctx.fillStyle = '#fff';
+        ctx.textAlign = 'center';
+        ctx.fillText(blessing.icon, x + cardWidth / 2, y + 50);
+
+        ctx.font = '700 11px Orbitron, sans-serif';
+        ctx.fillText(blessing.name.toUpperCase(), x + cardWidth / 2, y + 85);
+
+        ctx.font = '400 11px Crimson Text, serif';
+        ctx.fillStyle = 'rgba(255,255,255,0.6)';
+
+        // Word wrap description
+        const words = blessing.desc.split(' ');
+        let line = '';
+        let lineY = y + 115;
+        words.forEach(word => {
+            const test = line + word + ' ';
+            if (ctx.measureText(test).width > cardWidth - 20) {
+                ctx.fillText(line, x + cardWidth / 2, lineY);
+                line = word + ' ';
+                lineY += 16;
+            } else {
+                line = test;
+            }
+        });
+        ctx.fillText(line, x + cardWidth / 2, lineY);
+
+        ctx.font = '700 14px Orbitron, sans-serif';
+        ctx.fillStyle = color;
+        ctx.fillText(`[${i + 1}]`, x + cardWidth / 2, y + 200);
+    });
+}
+
+function drawEndScreen(victory) {
+    ctx.fillStyle = 'rgba(0,0,0,0.85)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.textAlign = 'center';
+    ctx.font = '900 36px Orbitron, sans-serif';
+    ctx.fillStyle = victory ? COLORS.target : COLORS.danger;
+    ctx.fillText(victory ? 'TRANSCENDENCE' : 'DISSOLVED', centerX, centerY - 40);
+
+    ctx.font = '400 14px Crimson Text, serif';
+    ctx.fillStyle = 'rgba(255,255,255,0.6)';
+    ctx.fillText(
+        victory ? 'You have become the Circle. The Void releases you.' : 'The Void consumed you.',
+        centerX, centerY
+    );
+
+    const { essence, maxCombo } = getEssence();
+    const { clutchSaves } = getCorruption();
+
+    ctx.font = '700 14px Orbitron, sans-serif';
+    ctx.fillStyle = '#fff';
+    ctx.fillText(`ESSENCE: ${essence}`, centerX, centerY + 50);
+    ctx.fillText(`MAX COMBO: ${maxCombo}×`, centerX, centerY + 75);
+    ctx.fillText(`CLUTCH SAVES: ${clutchSaves}`, centerX, centerY + 100);
+
+    ctx.font = '400 12px Orbitron, sans-serif';
+    ctx.fillStyle = 'rgba(255,255,255,0.4)';
+    ctx.fillText('Refresh to play again', centerX, centerY + 140);
+}
+
+function evolve() {
+    if (currentStage >= STAGES.length - 1) {
+        gameState = 'victory';
+        console.log('VICTORY!');
+        return;
+    }
+
+    currentStage++;
+    sides = STAGES[currentStage].sides;
+    resetStageEssence();
+    reduceCorruption(CORRUPTION.evolutionHeal);
+
+    blessingChoices = getRandomBlessingChoices(3);
+    if (blessingChoices.length > 0) {
+        gameState = 'blessing';
+    }
+
+    spawnTarget(sides, currentStage);
+    console.log(`EVOLVED to ${STAGES[currentStage].formName}!`);
+}
+
+function selectBlessing(index) {
+    if (index < 0 || index >= blessingChoices.length) return;
+
+    const blessing = blessingChoices[index];
+    addBlessing(blessing);
+    console.log(`Selected: ${blessing.name}`);
+
+    blessingChoices = [];
+    gameState = 'playing';
 }
 
 function handleInput(clientX, clientY) {
-    if (pushCooldown > 0 || gameOver) return;
-
     const rect = canvas.getBoundingClientRect();
     const scaleX = canvas.width / rect.width;
     const scaleY = canvas.height / rect.height;
     const x = (clientX - rect.left) * scaleX;
     const y = (clientY - rect.top) * scaleY;
+
+    // Handle blessing selection by click
+    if (gameState === 'blessing') {
+        const cardWidth = 180;
+        const cardGap = 20;
+        const totalWidth = cardWidth * 3 + cardGap * 2;
+        const startX = (CANVAS_SIZE - totalWidth) / 2;
+        const cardY = 240;
+        const cardHeight = 220;
+
+        for (let i = 0; i < blessingChoices.length; i++) {
+            const cardX = startX + i * (cardWidth + cardGap);
+            if (x >= cardX && x <= cardX + cardWidth && y >= cardY && y <= cardY + cardHeight) {
+                selectBlessing(i);
+                return;
+            }
+        }
+        return;
+    }
+
+    if (pushCooldown > 0 || gameState !== 'playing') return;
 
     const dx = x - ball.x;
     const dy = y - ball.y;
@@ -182,6 +351,14 @@ function handleInput(clientX, clientY) {
     pushCooldown = BALL.pushCooldown;
 }
 
+function handleKeyPress(e) {
+    if (gameState === 'blessing') {
+        if (e.key === '1') selectBlessing(0);
+        else if (e.key === '2') selectBlessing(1);
+        else if (e.key === '3') selectBlessing(2);
+    }
+}
+
 function checkBallEscape() {
     const dx = ball.x - centerX;
     const dy = ball.y - centerY;
@@ -190,9 +367,8 @@ function checkBallEscape() {
     if (dist > POLYGON_RADIUS + 35) {
         addCorruption(CORRUPTION.ballEscape);
         breakCombo();
-        console.log('Ball escaped! +12% corruption');
+        console.log('Ball escaped!');
 
-        // Reset ball
         ball.x = centerX;
         ball.y = centerY;
         ball.vx = (Math.random() - 0.5) * 2 + 1;
@@ -202,16 +378,14 @@ function checkBallEscape() {
 }
 
 function update() {
-    if (gameOver) return;
+    if (gameState !== 'playing') return;
 
     time++;
     if (pushCooldown > 0) pushCooldown--;
 
-    // Passive corruption
     const dead = updatePassiveCorruption(currentStage);
     if (dead) {
-        gameOver = true;
-        console.log('GAME OVER - Corruption reached 100%');
+        gameState = 'defeat';
         return;
     }
 
@@ -231,7 +405,15 @@ function update() {
             addEssence(gained);
             const { clutchSave } = reduceCorruption(healAmount);
 
-            console.log(`+${gained} essence (×${combo})${lastSecond ? ' LAST SECOND!' : ''}${clutchSave ? ' CLUTCH SAVE!' : ''}`);
+            console.log(`+${gained} (×${combo})${lastSecond ? ' LAST SECOND!' : ''}${clutchSave ? ' CLUTCH!' : ''}`);
+
+            // Check evolution
+            const { stageEssence } = getEssence();
+            if (stageEssence >= STAGES[currentStage].targetEssence) {
+                evolve();
+                return;
+            }
+
             spawnTarget(sides, currentStage);
         }
     }
@@ -240,7 +422,6 @@ function update() {
     if (targetResult.expired) {
         addCorruption(CORRUPTION.targetMiss);
         breakCombo();
-        console.log('Target missed! +18% corruption');
         spawnTarget(sides, currentStage);
     }
 }
@@ -249,23 +430,18 @@ function draw() {
     ctx.fillStyle = COLORS.bg;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    drawPolygon();
-    drawBall(ctx, ball);
-    drawHUD();
-
-    if (gameOver) {
-        ctx.fillStyle = 'rgba(0,0,0,0.7)';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-        ctx.font = '900 32px Orbitron, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillStyle = COLORS.danger;
-        ctx.fillText('DISSOLVED', centerX, centerY);
-
-        ctx.font = '400 14px Orbitron, sans-serif';
-        ctx.fillStyle = '#fff';
-        ctx.fillText(`Final Essence: ${getEssence().essence}`, centerX, centerY + 40);
-        ctx.fillText('Refresh to retry', centerX, centerY + 70);
+    if (gameState === 'blessing') {
+        drawPolygon();
+        drawBall(ctx, ball);
+        drawBlessingChoice();
+    } else if (gameState === 'victory' || gameState === 'defeat') {
+        drawPolygon();
+        drawBall(ctx, ball);
+        drawEndScreen(gameState === 'victory');
+    } else {
+        drawPolygon();
+        drawBall(ctx, ball);
+        drawHUD();
     }
 }
 
@@ -280,10 +456,11 @@ canvas.addEventListener('touchstart', e => {
     e.preventDefault();
     handleInput(e.touches[0].clientX, e.touches[0].clientY);
 });
+document.addEventListener('keydown', handleKeyPress);
 
-// Start game
 resetCorruption();
 resetEssence();
+resetBlessings();
 spawnTarget(sides, currentStage);
-console.log('POLYMORPH - hit targets, avoid corruption!');
+console.log('POLYMORPH - evolve to transcend!');
 gameLoop();
