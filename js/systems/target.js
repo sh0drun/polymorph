@@ -1,4 +1,5 @@
 import { STAGES } from '../config.js';
+import { hasBlessing } from './blessings.js';
 
 let targetSegment = -1;
 let targetTimer = 0;
@@ -15,7 +16,12 @@ export function spawnTarget(sides, stageIndex) {
     } while (newSegment === targetSegment && sides > 1);
 
     targetSegment = newSegment;
-    targetDuration = STAGES[stageIndex].targetDuration;
+
+    let duration = STAGES[stageIndex].targetDuration;
+    if (hasBlessing('Extended Resonance')) duration *= 1.4;
+    if (hasBlessing('Reversal')) duration *= 2;
+
+    targetDuration = duration;
     targetTimer = targetDuration;
 }
 

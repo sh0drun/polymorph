@@ -17,15 +17,20 @@ const centerY = CANVAS_SIZE / 2;
 
 let sides = 3;
 let currentStage = 0;
-let ball = createBall(centerX, centerY);
+let balls = [createBall(centerX, centerY)];
 let pushCooldown = 0;
 let time = 0;
 let gameState = 'playing'; // playing, blessing, victory, defeat
 let blessingChoices = [];
 
+// Blessing-related state
+let polygonRotation = 0;
+let momentumMultiplier = 1;
+let echoCounter = 0;
+
 function getPolygonVertices() {
     const vertices = [];
-    const angleOffset = -Math.PI / 2;
+    const angleOffset = -Math.PI / 2 + polygonRotation;
 
     for (let i = 0; i < sides; i++) {
         const angle = angleOffset + (i * 2 * Math.PI / sides);
@@ -35,6 +40,15 @@ function getPolygonVertices() {
         });
     }
     return vertices;
+}
+
+function getTargetMidpoint() {
+    const target = getTarget();
+    if (target.segment < 0) return null;
+    const vertices = getPolygonVertices();
+    const v1 = vertices[target.segment];
+    const v2 = vertices[(target.segment + 1) % vertices.length];
+    return { x: (v1.x + v2.x) / 2, y: (v1.y + v2.y) / 2 };
 }
 
 function drawPolygon() {
@@ -301,6 +315,11 @@ function selectBlessing(index) {
     addBlessing(blessing);
     console.log(`Selected: ${blessing.name}`);
 
+    // Twin Essence: add second ball
+    if (blessing.name === 'Twin Essence' && balls.length === 1) {
+        balls.push(createBall(centerX + 20, centerY));
+    }
+
     blessingChoices = [];
     gameState = 'playing';
 }
@@ -333,20 +352,30 @@ function handleInput(clientX, clientY) {
 
     if (pushCooldown > 0 || gameState !== 'playing') return;
 
-    const dx = x - ball.x;
-    const dy = y - ball.y;
-    const dist = Math.sqrt(dx * dx + dy * dy);
+    balls.forEach(ball => {
+        let dx = x - ball.x;
+        let dy = y - ball.y;
 
-    if (dist > 0) {
-        ball.vx += (dx / dist) * BALL.pushStrength;
-        ball.vy += (dy / dist) * BALL.pushStrength;
-
-        const speed = Math.sqrt(ball.vx * ball.vx + ball.vy * ball.vy);
-        if (speed > BALL.maxSpeed) {
-            ball.vx = (ball.vx / speed) * BALL.maxSpeed;
-            ball.vy = (ball.vy / speed) * BALL.maxSpeed;
+        // Reversal blessing: push away from cursor
+        if (hasBlessing('Reversal')) {
+            dx = -dx;
+            dy = -dy;
         }
-    }
+
+        const dist = Math.sqrt(dx * dx + dy * dy);
+
+        if (dist > 0) {
+            ball.vx += (dx / dist) * BALL.pushStrength;
+            ball.vy += (dy / dist) * BALL.pushStrength;
+
+            const maxSpeed = BALL.maxSpeed * (hasBlessing('Momentum') ? momentumMultiplier : 1);
+            const speed = Math.sqrt(ball.vx * ball.vx + ball.vy * ball.vy);
+            if (speed > maxSpeed) {
+                ball.vx = (ball.vx / speed) * maxSpeed;
+                ball.vy = (ball.vy / speed) * maxSpeed;
+            }
+        }
+    });
 
     pushCooldown = BALL.pushCooldown;
 }
@@ -360,21 +389,28 @@ function handleKeyPress(e) {
 }
 
 function checkBallEscape() {
-    const dx = ball.x - centerX;
-    const dy = ball.y - centerY;
-    const dist = Math.sqrt(dx * dx + dy * dy);
+    balls.forEach((ball, idx) => {
+        const dx = ball.x - centerX;
+        const dy = ball.y - centerY;
+        const dist = Math.sqrt(dx * dx + dy * dy);
 
-    if (dist > POLYGON_RADIUS + 35) {
-        addCorruption(CORRUPTION.ballEscape);
-        breakCombo();
-        console.log('Ball escaped!');
+        if (dist > POLYGON_RADIUS + 35) {
+            const escapeAmount = hasBlessing('Twin Essence') ? 20 : CORRUPTION.ballEscape;
+            const result = addCorruption(escapeAmount);
+            breakCombo();
 
-        ball.x = centerX;
-        ball.y = centerY;
-        ball.vx = (Math.random() - 0.5) * 2 + 1;
-        ball.vy = (Math.random() - 0.5) * 2 + 1;
-        ball.trail = [];
-    }
+            if (result.secondWind) {
+                console.log('SECOND WIND!');
+            }
+
+            // Reset ball
+            ball.x = centerX + idx * 20;
+            ball.y = centerY;
+            ball.vx = (Math.random() - 0.5) * 2 + 1;
+            ball.vy = (Math.random() - 0.5) * 2 + 1;
+            ball.trail = [];
+        }
+    });
 }
 
 function update() {
@@ -383,45 +419,115 @@ function update() {
     time++;
     if (pushCooldown > 0) pushCooldown--;
 
-    const dead = updatePassiveCorruption(currentStage);
-    if (dead) {
+    // Chaos Geometry: rotate polygon
+    if (hasBlessing('Chaos Geometry')) {
+        polygonRotation += 0.003;
+    }
+
+    // Momentum: accelerate over time
+    if (hasBlessing('Momentum')) {
+        momentumMultiplier += 0.0008;
+    }
+
+    // Passive corruption
+    const corruptionResult = updatePassiveCorruption(currentStage);
+    if (corruptionResult.dead) {
         gameState = 'defeat';
         return;
     }
+    if (corruptionResult.secondWind) {
+        console.log('SECOND WIND!');
+    }
 
-    updateBall(ball, centerX, centerY);
+    // Update balls
+    const vertices = getPolygonVertices();
+    const target = getTarget();
+    const targetMid = getTargetMidpoint();
+
+    balls.forEach(ball => {
+        // Void Magnet: drift toward target
+        if (hasBlessing('Void Magnet') && targetMid) {
+            const dx = targetMid.x - ball.x;
+            const dy = targetMid.y - ball.y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            if (dist > 0) {
+                ball.vx += (dx / dist) * 0.03;
+                ball.vy += (dy / dist) * 0.03;
+            }
+        }
+
+        // Momentum: use increased speed
+        if (hasBlessing('Momentum')) {
+            ball.maxSpeed = BALL.maxSpeed * momentumMultiplier;
+        }
+
+        updateBall(ball, centerX, centerY);
+    });
+
     checkBallEscape();
     updateCombo();
 
-    const vertices = getPolygonVertices();
-    const target = getTarget();
-    const collision = checkBallCollision(ball, vertices, centerX, centerY, target.segment);
+    // Check collisions for each ball
+    balls.forEach(ball => {
+        const collision = checkBallCollision(ball, vertices, centerX, centerY, target.segment);
 
-    if (collision.hit) {
-        if (collision.segment === target.segment) {
-            const { gained, healAmount, combo, lastSecond } = calculateHitReward(
-                currentStage, target.timer, target.duration
-            );
-            addEssence(gained);
-            const { clutchSave } = reduceCorruption(healAmount);
+        if (collision.hit) {
+            const isTargetHit = collision.segment === target.segment;
 
-            console.log(`+${gained} (×${combo})${lastSecond ? ' LAST SECOND!' : ''}${clutchSave ? ' CLUTCH!' : ''}`);
+            if (isTargetHit) {
+                echoCounter++;
 
-            // Check evolution
-            const { stageEssence } = getEssence();
-            if (stageEssence >= STAGES[currentStage].targetEssence) {
-                evolve();
-                return;
+                // Reset momentum on target hit
+                if (hasBlessing('Momentum')) {
+                    momentumMultiplier = 1;
+                }
+
+                const { gained, healAmount, combo, lastSecond, isCritical } = calculateHitReward(
+                    currentStage, target.timer, target.duration
+                );
+                addEssence(gained);
+                const { clutchSave } = reduceCorruption(healAmount);
+
+                let msg = `+${gained} (×${combo})`;
+                if (lastSecond) msg += ' LAST SECOND!';
+                if (isCritical) msg += ' CRIT!';
+                if (clutchSave) msg += ' CLUTCH!';
+                console.log(msg);
+
+                // Echo Strike: every 3rd hit triggers adjacent segment bonus
+                if (hasBlessing('Echo Strike') && echoCounter >= 3) {
+                    echoCounter = 0;
+                    const bonusEssence = Math.floor(gained * 0.3);
+                    addEssence(bonusEssence);
+                    console.log(`ECHO! +${bonusEssence}`);
+                }
+
+                // Check evolution
+                const { stageEssence } = getEssence();
+                if (stageEssence >= STAGES[currentStage].targetEssence) {
+                    evolve();
+                    return;
+                }
+
+                spawnTarget(sides, currentStage);
+            } else {
+                // Healing Aura: any wall hit heals
+                if (hasBlessing('Healing Aura')) {
+                    reduceCorruption(1);
+                }
             }
-
-            spawnTarget(sides, currentStage);
         }
-    }
+    });
 
     const targetResult = updateTarget();
     if (targetResult.expired) {
-        addCorruption(CORRUPTION.targetMiss);
+        const result = addCorruption(CORRUPTION.targetMiss);
         breakCombo();
+        if (result.secondWind) console.log('SECOND WIND!');
+        if (result.dead) {
+            gameState = 'defeat';
+            return;
+        }
         spawnTarget(sides, currentStage);
     }
 }
@@ -430,17 +536,14 @@ function draw() {
     ctx.fillStyle = COLORS.bg;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
+    drawPolygon();
+    balls.forEach(ball => drawBall(ctx, ball));
+
     if (gameState === 'blessing') {
-        drawPolygon();
-        drawBall(ctx, ball);
         drawBlessingChoice();
     } else if (gameState === 'victory' || gameState === 'defeat') {
-        drawPolygon();
-        drawBall(ctx, ball);
         drawEndScreen(gameState === 'victory');
     } else {
-        drawPolygon();
-        drawBall(ctx, ball);
         drawHUD();
     }
 }

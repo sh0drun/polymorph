@@ -1,4 +1,6 @@
 import { COMBO, CORRUPTION } from '../config.js';
+import { hasBlessing } from './blessings.js';
+import { getCorruption } from './corruption.js';
 
 let essence = 0;
 let stageEssence = 0;
@@ -41,12 +43,29 @@ export function calculateHitReward(stageIndex, targetTimer, targetDuration) {
     const lastSecond = urgency > 0.8;
     if (lastSecond) timeBonus += 50;
 
+    // Blessing modifiers for essence
+    if (hasBlessing('Glass Cannon')) baseEssence *= 2.5;
+    if (hasBlessing('Chaos Geometry')) baseEssence *= 2;
+    if (hasBlessing('Desperation')) {
+        const { value: corruption } = getCorruption();
+        baseEssence *= corruption > 50 ? 1.5 : 0.8;
+    }
+
+    // Critical Resonance
+    let isCritical = false;
+    if (hasBlessing('Critical Resonance') && Math.random() < 0.25) {
+        isCritical = true;
+        baseEssence *= 2;
+    }
+
     const gained = Math.floor((baseEssence + timeBonus) * multiplier);
 
     // Healing from combo
-    const healAmount = CORRUPTION.baseHeal + combo * CORRUPTION.comboHealBonus;
+    let healAmount = CORRUPTION.baseHeal + combo * CORRUPTION.comboHealBonus;
+    if (hasBlessing('Void Hunger')) healAmount *= 2;
+    if (isCritical) healAmount *= 3;
 
-    return { gained, healAmount, combo, lastSecond };
+    return { gained, healAmount, combo, lastSecond, isCritical };
 }
 
 export function updateCombo() {
