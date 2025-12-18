@@ -1,10 +1,12 @@
 import { CANVAS_SIZE, COLORS, POLYGON_RADIUS, BALL, CORRUPTION, STAGES } from './config.js';
 import { createBall, updateBall, drawBall } from './entities/ball.js';
+import { createParticles, createRipple, createBurstParticles, updateParticles, drawParticles, resetParticles } from './entities/particles.js';
 import { checkBallCollision } from './physics.js';
 import { getTarget, spawnTarget, updateTarget } from './systems/target.js';
 import { getCorruption, resetCorruption, addCorruption, reduceCorruption, updatePassiveCorruption } from './systems/corruption.js';
 import { getEssence, resetEssence, resetStageEssence, addEssence, calculateHitReward, updateCombo, breakCombo } from './systems/essence.js';
 import { getActiveBlessings, resetBlessings, hasBlessing, addBlessing, getRandomBlessingChoices } from './systems/blessings.js';
+import { getScreenShake, triggerScreenShake, updateScreenShake, triggerFlash, updateFlash, drawFlash, resetEffects } from './rendering/effects.js';
 
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
@@ -42,6 +44,8 @@ function resetGame() {
     resetCorruption();
     resetEssence();
     resetBlessings();
+    resetParticles();
+    resetEffects();
     spawnTarget(sides, currentStage);
 }
 
@@ -393,6 +397,9 @@ function drawEndScreen(victory) {
 function evolve() {
     if (currentStage >= STAGES.length - 1) {
         gameState = 'victory';
+        createBurstParticles(centerX, centerY, 50, COLORS.target);
+        triggerScreenShake(15);
+        triggerFlash(COLORS.target);
         console.log('VICTORY!');
         return;
     }
@@ -401,6 +408,11 @@ function evolve() {
     sides = STAGES[currentStage].sides;
     resetStageEssence();
     reduceCorruption(CORRUPTION.evolutionHeal);
+
+    // Evolution effects
+    createBurstParticles(centerX, centerY, 35, COLORS.target);
+    triggerScreenShake(10);
+    triggerFlash(COLORS.target);
 
     blessingChoices = getRandomBlessingChoices(3);
     if (blessingChoices.length > 0) {
@@ -590,6 +602,9 @@ function update() {
 
     checkBallEscape();
     updateCombo();
+    updateParticles();
+    updateScreenShake();
+    updateFlash();
 
     // Check collisions for each ball
     balls.forEach(ball => {
@@ -598,8 +613,14 @@ function update() {
         if (collision.hit) {
             const isTargetHit = collision.segment === target.segment;
 
+            // Visual effects for all hits
+            createParticles(collision.x, collision.y, isTargetHit ? 18 : 6, isTargetHit ? COLORS.target : COLORS.primary);
+            createRipple(collision.x, collision.y, isTargetHit ? COLORS.target : COLORS.primary);
+            triggerScreenShake(isTargetHit ? 5 : 2);
+
             if (isTargetHit) {
                 echoCounter++;
+                triggerFlash(COLORS.target);
 
                 // Reset momentum on target hit
                 if (hasBlessing('Momentum')) {
@@ -657,14 +678,21 @@ function update() {
 }
 
 function draw() {
+    const shake = getScreenShake();
+
+    ctx.save();
+    ctx.translate(shake.x, shake.y);
+
     ctx.fillStyle = COLORS.bg;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillRect(-10, -10, canvas.width + 20, canvas.height + 20);
 
     if (gameState === 'start') {
         drawStartScreen();
     } else {
         drawPolygon();
+        drawParticles(ctx);
         balls.forEach(ball => drawBall(ctx, ball));
+        drawFlash(ctx, canvas.width, canvas.height, centerX, centerY);
 
         if (gameState === 'blessing') {
             drawBlessingChoice();
@@ -674,6 +702,8 @@ function draw() {
             drawHUD();
         }
     }
+
+    ctx.restore();
 }
 
 function gameLoop() {
