@@ -17,16 +17,38 @@ const centerY = CANVAS_SIZE / 2;
 
 let sides = 3;
 let currentStage = 0;
-let balls = [createBall(centerX, centerY)];
+let balls = [];
 let pushCooldown = 0;
 let time = 0;
-let gameState = 'playing'; // playing, blessing, victory, defeat
+let gameState = 'start'; // start, playing, blessing, victory, defeat
 let blessingChoices = [];
 
 // Blessing-related state
 let polygonRotation = 0;
 let momentumMultiplier = 1;
 let echoCounter = 0;
+
+function resetGame() {
+    sides = 3;
+    currentStage = 0;
+    balls = [createBall(centerX, centerY)];
+    pushCooldown = 0;
+    time = 0;
+    polygonRotation = 0;
+    momentumMultiplier = 1;
+    echoCounter = 0;
+    blessingChoices = [];
+
+    resetCorruption();
+    resetEssence();
+    resetBlessings();
+    spawnTarget(sides, currentStage);
+}
+
+function startGame() {
+    resetGame();
+    gameState = 'playing';
+}
 
 function getPolygonVertices() {
     const vertices = [];
@@ -257,6 +279,69 @@ function drawBlessingChoice() {
     });
 }
 
+function drawStartScreen() {
+    // Animated background polygon
+    const demoSides = 3 + Math.floor((Math.sin(time * 0.01) + 1) * 3.5);
+    const vertices = [];
+    for (let i = 0; i < demoSides; i++) {
+        const angle = -Math.PI / 2 + time * 0.005 + (i * 2 * Math.PI / demoSides);
+        vertices.push({
+            x: centerX + POLYGON_RADIUS * 0.8 * Math.cos(angle),
+            y: centerY + POLYGON_RADIUS * 0.8 * Math.sin(angle)
+        });
+    }
+
+    ctx.beginPath();
+    ctx.moveTo(vertices[0].x, vertices[0].y);
+    vertices.forEach(v => ctx.lineTo(v.x, v.y));
+    ctx.closePath();
+    ctx.strokeStyle = COLORS.secondary;
+    ctx.lineWidth = 2;
+    ctx.shadowColor = COLORS.primary;
+    ctx.shadowBlur = 30;
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    // Title
+    ctx.textAlign = 'center';
+    ctx.font = '900 48px Orbitron, sans-serif';
+    ctx.fillStyle = '#fff';
+    ctx.fillText('POLYMORPH', centerX, 180);
+
+    ctx.font = '400 14px Crimson Text, serif';
+    ctx.fillStyle = 'rgba(255,255,255,0.5)';
+    ctx.fillText('A geometric roguelite', centerX, 215);
+
+    // Instructions
+    ctx.font = '400 12px Orbitron, sans-serif';
+    ctx.fillStyle = 'rgba(255,255,255,0.4)';
+    ctx.fillText('Click to push the ball toward the glowing target', centerX, centerY + 60);
+    ctx.fillText('Hit targets to gain essence and reduce corruption', centerX, centerY + 85);
+    ctx.fillText('Evolve from Triangle to Decagon to transcend', centerX, centerY + 110);
+
+    // Begin button
+    const btnWidth = 200;
+    const btnHeight = 50;
+    const btnX = centerX - btnWidth / 2;
+    const btnY = centerY + 150;
+
+    const pulse = Math.sin(time * 0.08) * 0.2 + 0.8;
+    ctx.fillStyle = `rgba(107, 255, 180, ${0.1 * pulse})`;
+    ctx.strokeStyle = COLORS.target;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(btnX, btnY, btnWidth, btnHeight, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.font = '700 18px Orbitron, sans-serif';
+    ctx.fillStyle = COLORS.target;
+    ctx.fillText('BEGIN', centerX, btnY + 32);
+
+    // Store button bounds for click detection
+    drawStartScreen.btnBounds = { x: btnX, y: btnY, w: btnWidth, h: btnHeight };
+}
+
 function drawEndScreen(victory) {
     ctx.fillStyle = 'rgba(0,0,0,0.85)';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -264,13 +349,13 @@ function drawEndScreen(victory) {
     ctx.textAlign = 'center';
     ctx.font = '900 36px Orbitron, sans-serif';
     ctx.fillStyle = victory ? COLORS.target : COLORS.danger;
-    ctx.fillText(victory ? 'TRANSCENDENCE' : 'DISSOLVED', centerX, centerY - 40);
+    ctx.fillText(victory ? 'TRANSCENDENCE' : 'DISSOLVED', centerX, centerY - 60);
 
     ctx.font = '400 14px Crimson Text, serif';
     ctx.fillStyle = 'rgba(255,255,255,0.6)';
     ctx.fillText(
         victory ? 'You have become the Circle. The Void releases you.' : 'The Void consumed you.',
-        centerX, centerY
+        centerX, centerY - 20
     );
 
     const { essence, maxCombo } = getEssence();
@@ -278,13 +363,31 @@ function drawEndScreen(victory) {
 
     ctx.font = '700 14px Orbitron, sans-serif';
     ctx.fillStyle = '#fff';
-    ctx.fillText(`ESSENCE: ${essence}`, centerX, centerY + 50);
-    ctx.fillText(`MAX COMBO: ${maxCombo}×`, centerX, centerY + 75);
-    ctx.fillText(`CLUTCH SAVES: ${clutchSaves}`, centerX, centerY + 100);
+    ctx.fillText(`ESSENCE: ${essence}`, centerX, centerY + 30);
+    ctx.fillText(`MAX COMBO: ${maxCombo}×`, centerX, centerY + 55);
+    ctx.fillText(`CLUTCH SAVES: ${clutchSaves}`, centerX, centerY + 80);
 
-    ctx.font = '400 12px Orbitron, sans-serif';
-    ctx.fillStyle = 'rgba(255,255,255,0.4)';
-    ctx.fillText('Refresh to play again', centerX, centerY + 140);
+    // Play Again button
+    const btnWidth = 180;
+    const btnHeight = 45;
+    const btnX = centerX - btnWidth / 2;
+    const btnY = centerY + 110;
+
+    const color = victory ? COLORS.target : COLORS.primary;
+    ctx.fillStyle = `rgba(255,255,255,0.05)`;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(btnX, btnY, btnWidth, btnHeight, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.font = '700 14px Orbitron, sans-serif';
+    ctx.fillStyle = color;
+    ctx.fillText('PLAY AGAIN', centerX, btnY + 28);
+
+    // Store button bounds
+    drawEndScreen.btnBounds = { x: btnX, y: btnY, w: btnWidth, h: btnHeight };
 }
 
 function evolve() {
@@ -324,12 +427,32 @@ function selectBlessing(index) {
     gameState = 'playing';
 }
 
+function isInBounds(x, y, bounds) {
+    return bounds && x >= bounds.x && x <= bounds.x + bounds.w && y >= bounds.y && y <= bounds.y + bounds.h;
+}
+
 function handleInput(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
     const scaleX = canvas.width / rect.width;
     const scaleY = canvas.height / rect.height;
     const x = (clientX - rect.left) * scaleX;
     const y = (clientY - rect.top) * scaleY;
+
+    // Start screen
+    if (gameState === 'start') {
+        if (isInBounds(x, y, drawStartScreen.btnBounds)) {
+            startGame();
+        }
+        return;
+    }
+
+    // End screen
+    if (gameState === 'victory' || gameState === 'defeat') {
+        if (isInBounds(x, y, drawEndScreen.btnBounds)) {
+            startGame();
+        }
+        return;
+    }
 
     // Handle blessing selection by click
     if (gameState === 'blessing') {
@@ -414,9 +537,10 @@ function checkBallEscape() {
 }
 
 function update() {
+    time++; // Always increment for animations
+
     if (gameState !== 'playing') return;
 
-    time++;
     if (pushCooldown > 0) pushCooldown--;
 
     // Chaos Geometry: rotate polygon
@@ -536,15 +660,19 @@ function draw() {
     ctx.fillStyle = COLORS.bg;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    drawPolygon();
-    balls.forEach(ball => drawBall(ctx, ball));
-
-    if (gameState === 'blessing') {
-        drawBlessingChoice();
-    } else if (gameState === 'victory' || gameState === 'defeat') {
-        drawEndScreen(gameState === 'victory');
+    if (gameState === 'start') {
+        drawStartScreen();
     } else {
-        drawHUD();
+        drawPolygon();
+        balls.forEach(ball => drawBall(ctx, ball));
+
+        if (gameState === 'blessing') {
+            drawBlessingChoice();
+        } else if (gameState === 'victory' || gameState === 'defeat') {
+            drawEndScreen(gameState === 'victory');
+        } else {
+            drawHUD();
+        }
     }
 }
 
@@ -561,9 +689,5 @@ canvas.addEventListener('touchstart', e => {
 });
 document.addEventListener('keydown', handleKeyPress);
 
-resetCorruption();
-resetEssence();
-resetBlessings();
-spawnTarget(sides, currentStage);
-console.log('POLYMORPH - evolve to transcend!');
+console.log('POLYMORPH - Click BEGIN to start');
 gameLoop();
