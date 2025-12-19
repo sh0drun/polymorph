@@ -2,6 +2,7 @@ let screenShake = { x: 0, y: 0, intensity: 0 };
 let flash = { color: null, opacity: 0 };
 let stars = [];
 let floatingTexts = [];
+let comboPulse = 0;
 
 // Initialize stars
 export function initStars(width, height, count = 70) {
@@ -39,6 +40,39 @@ export function drawVignette(ctx, width, height, centerX, centerY, corruptionLev
 
     ctx.fillStyle = vignette;
     ctx.fillRect(0, 0, width, height);
+}
+
+// Corruption danger pulse - pulsing red edges when corruption > 80%
+export function drawCorruptionPulse(ctx, width, height, corruptionLevel, time) {
+    if (corruptionLevel < 0.8) return;
+
+    const urgency = (corruptionLevel - 0.8) / 0.2; // 0-1 as corruption goes 80-100%
+    const pulse = Math.sin(time * 0.15) * 0.5 + 0.5;
+    const alpha = urgency * 0.3 * pulse;
+
+    // Draw pulsing red border
+    const gradient = ctx.createRadialGradient(width/2, height/2, width * 0.35, width/2, height/2, width * 0.55);
+    gradient.addColorStop(0, 'transparent');
+    gradient.addColorStop(1, `rgba(255, 50, 50, ${alpha})`);
+
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, width, height);
+}
+
+// Combo pulse animation
+export function triggerComboPulse() {
+    comboPulse = 1;
+}
+
+export function getComboPulse() {
+    return comboPulse;
+}
+
+export function updateComboPulse() {
+    if (comboPulse > 0) {
+        comboPulse *= 0.85;
+        if (comboPulse < 0.01) comboPulse = 0;
+    }
 }
 
 export function drawCenterGlow(ctx, centerX, centerY, radius, corruptionLevel = 0) {

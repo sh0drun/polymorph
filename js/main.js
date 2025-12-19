@@ -6,7 +6,7 @@ import { getTarget, spawnTarget, updateTarget } from './systems/target.js';
 import { getCorruption, resetCorruption, addCorruption, reduceCorruption, updatePassiveCorruption } from './systems/corruption.js';
 import { getEssence, resetEssence, resetStageEssence, addEssence, calculateHitReward, updateCombo, breakCombo } from './systems/essence.js';
 import { getActiveBlessings, resetBlessings, hasBlessing, addBlessing, getRandomBlessingChoices, setUnlockedBlessings } from './systems/blessings.js';
-import { getScreenShake, triggerScreenShake, updateScreenShake, triggerFlash, updateFlash, drawFlash, resetEffects, initStars, drawStars, drawVignette, drawCenterGlow, addFloatingText, updateFloatingTexts, drawFloatingTexts } from './rendering/effects.js';
+import { getScreenShake, triggerScreenShake, updateScreenShake, triggerFlash, updateFlash, drawFlash, resetEffects, initStars, drawStars, drawVignette, drawCenterGlow, addFloatingText, updateFloatingTexts, drawFloatingTexts, drawCorruptionPulse, triggerComboPulse, getComboPulse, updateComboPulse } from './rendering/effects.js';
 import { initAudio, playSound, setMuted, isMuted } from './audio.js';
 import { loadSave, getSaveData, endRunSave, getMuted, setMuted as saveMuted } from './systems/save.js';
 
@@ -158,8 +158,12 @@ function drawHUD() {
     ctx.fillText(`ESSENCE: ${essence}`, 20, 30);
 
     if (combo > 1) {
+        const pulse = getComboPulse();
+        const scale = 1 + pulse * 0.3;
+        const fontSize = Math.round(14 * scale);
+        ctx.font = `700 ${fontSize}px Orbitron, sans-serif`;
         ctx.fillStyle = COLORS.target;
-        ctx.fillText(`×${combo} COMBO`, 20, 50);
+        ctx.fillText(`×${combo} COMBO`, 20, 50 + pulse * 2);
     }
 
     ctx.fillStyle = 'rgba(255,255,255,0.5)';
@@ -671,6 +675,7 @@ function update() {
     updateCombo();
     updateParticles();
     updateFloatingTexts();
+    updateComboPulse();
     updateScreenShake();
     updateFlash();
 
@@ -706,6 +711,7 @@ function update() {
                 addFloatingText(collision.x, collision.y - 10, `+${gained}`, COLORS.target, 16);
                 if (combo > 1) {
                     addFloatingText(collision.x, collision.y - 30, `×${combo}`, COLORS.primary, 12);
+                    triggerComboPulse();
                 }
                 if (lastSecond) {
                     addFloatingText(collision.x, collision.y - 50, 'LAST SECOND!', COLORS.warning, 11);
@@ -794,6 +800,9 @@ function draw() {
 
         // Vignette (on top of gameplay)
         drawVignette(ctx, canvas.width, canvas.height, centerX, centerY, corruptionLevel);
+
+        // Corruption danger pulse when > 80%
+        drawCorruptionPulse(ctx, canvas.width, canvas.height, corruptionLevel, time);
 
         if (gameState === 'blessing') {
             drawBlessingChoice();
