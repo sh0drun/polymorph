@@ -75,20 +75,22 @@ export function updateComboPulse() {
     }
 }
 
-export function drawCenterGlow(ctx, centerX, centerY, radius, corruptionLevel = 0) {
-    const gradient = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, radius);
+export function drawCenterGlow(ctx, centerX, centerY, radius, corruptionLevel = 0, bassLevel = 0) {
+    // Bass makes glow pulse larger and brighter
+    const pulseRadius = radius * (1 + bassLevel * 0.3);
+    const gradient = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, pulseRadius);
 
     const r = corruptionLevel > 0.5 ? 80 : 107;
     const g = corruptionLevel > 0.5 ? 0 : 139;
     const b = corruptionLevel > 0.5 ? 40 : 255;
-    const intensity = 0.04 + corruptionLevel * 0.04;
+    const intensity = 0.04 + corruptionLevel * 0.04 + bassLevel * 0.08;
 
     gradient.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${intensity})`);
     gradient.addColorStop(1, 'transparent');
 
     ctx.fillStyle = gradient;
     ctx.beginPath();
-    ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
+    ctx.arc(centerX, centerY, pulseRadius, 0, Math.PI * 2);
     ctx.fill();
 }
 

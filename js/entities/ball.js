@@ -11,7 +11,7 @@ export function createBall(x, y) {
     };
 }
 
-export function updateBall(ball, centerX, centerY) {
+export function updateBall(ball, centerX, centerY, stageSpeedMultiplier = 1) {
     // Apply friction
     ball.vx *= BALL.friction;
     ball.vy *= BALL.friction;
@@ -26,10 +26,11 @@ export function updateBall(ball, centerX, centerY) {
         ball.vy += (toCenterY / dist) * BALL.gravity;
     }
 
-    // Maintain minimum speed
+    // Maintain minimum speed (scaled by stage)
+    const minSpeed = BALL.baseSpeed * stageSpeedMultiplier;
     const speed = Math.sqrt(ball.vx * ball.vx + ball.vy * ball.vy);
-    if (speed < BALL.baseSpeed) {
-        const factor = BALL.baseSpeed / Math.max(speed, 0.1);
+    if (speed < minSpeed) {
+        const factor = minSpeed / Math.max(speed, 0.1);
         ball.vx *= factor * 0.02 + 0.98;
         ball.vy *= factor * 0.02 + 0.98;
     }

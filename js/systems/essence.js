@@ -68,9 +68,11 @@ export function calculateHitReward(stageIndex, targetTimer, targetDuration) {
     return { gained, healAmount, combo, lastSecond, isCritical };
 }
 
-export function updateCombo() {
+export function updateCombo(stageIndex = 0) {
     if (comboTimer > 0) {
-        comboTimer--;
+        // Combo pressure: decay faster in later stages (1x at stage 0, up to 2x at stage 7)
+        const decayRate = 1 + (stageIndex * 0.15);
+        comboTimer -= decayRate;
         if (comboTimer <= 0 && combo > 0) {
             combo = 0;
             return true; // combo broke

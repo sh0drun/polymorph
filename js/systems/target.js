@@ -4,12 +4,21 @@ import { hasBlessing } from './blessings.js';
 let targetSegment = -1;
 let targetTimer = 0;
 let targetDuration = 420;
+let requiredHits = 1;  // Multi-target: hits needed
+let currentHits = 0;   // Multi-target: hits done
 
 export function getTarget() {
-    return { segment: targetSegment, timer: targetTimer, duration: targetDuration };
+    return { segment: targetSegment, timer: targetTimer, duration: targetDuration, requiredHits, currentHits };
 }
 
-export function spawnTarget(sides, stageIndex) {
+// Get required hits for stage (stages 6+ need multiple hits)
+function getRequiredHits(stageIndex) {
+    if (stageIndex >= 7) return 3;  // Stage 8 (Decagon): 3 hits
+    if (stageIndex >= 6) return 2;  // Stage 7 (Nonagon): 2 hits
+    return 1;
+}
+
+export function spawnTarget(sides, stageIndex, keepHits = false) {
     let newSegment;
     do {
         newSegment = Math.floor(Math.random() * sides);
@@ -17,12 +26,27 @@ export function spawnTarget(sides, stageIndex) {
 
     targetSegment = newSegment;
 
+    // Multi-target: set required hits for this stage
+    if (!keepHits) {
+        requiredHits = getRequiredHits(stageIndex);
+        currentHits = 0;
+    }
+
     let duration = STAGES[stageIndex].targetDuration;
     if (hasBlessing('Extended Resonance')) duration *= 1.4;
     if (hasBlessing('Reversal')) duration *= 2;
 
+    // Multi-target gets more time
+    if (requiredHits > 1) duration *= (1 + requiredHits * 0.3);
+
     targetDuration = duration;
     targetTimer = targetDuration;
+}
+
+// Called when target is hit - returns true if all hits complete
+export function registerTargetHit() {
+    currentHits++;
+    return currentHits >= requiredHits;
 }
 
 export function updateTarget() {

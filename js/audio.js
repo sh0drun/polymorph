@@ -18,6 +18,10 @@ export function isMuted() {
     return muted;
 }
 
+export function getAudioContext() {
+    return audioCtx;
+}
+
 export function playSound(type, param = 0) {
     if (!audioCtx || muted) return;
 

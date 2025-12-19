@@ -2,12 +2,13 @@ import { CANVAS_SIZE, COLORS, POLYGON_RADIUS, BALL, CORRUPTION, STAGES, BLESSING
 import { createBall, updateBall, drawBall } from './entities/ball.js';
 import { createParticles, createRipple, createBurstParticles, updateParticles, drawParticles, resetParticles } from './entities/particles.js';
 import { checkBallCollision } from './physics.js';
-import { getTarget, spawnTarget, updateTarget } from './systems/target.js';
-import { getCorruption, resetCorruption, addCorruption, reduceCorruption, updatePassiveCorruption } from './systems/corruption.js';
+import { getTarget, spawnTarget, updateTarget, registerTargetHit } from './systems/target.js';
+import { getCorruption, resetCorruption, addCorruption, reduceCorruption, updatePassiveCorruption, getCorruptionFloor } from './systems/corruption.js';
 import { getEssence, resetEssence, resetStageEssence, addEssence, calculateHitReward, updateCombo, breakCombo } from './systems/essence.js';
 import { getActiveBlessings, resetBlessings, hasBlessing, addBlessing, getRandomBlessingChoices, setUnlockedBlessings, unlockBlessing } from './systems/blessings.js';
 import { getScreenShake, triggerScreenShake, updateScreenShake, triggerFlash, updateFlash, drawFlash, resetEffects, initStars, drawStars, drawVignette, drawCenterGlow, addFloatingText, updateFloatingTexts, drawFloatingTexts, drawCorruptionPulse, triggerComboPulse, getComboPulse, updateComboPulse } from './rendering/effects.js';
-import { initAudio, playSound, setMuted, isMuted } from './audio.js';
+import { initAudio, playSound, setMuted, isMuted, getAudioContext } from './audio.js';
+import { initMusic, startMusic, stopMusic, updateMusic, pulseMusic, setMusicMuted, getBassLevel } from './music.js';
 import { loadSave, getSaveData, endRunSave, getMuted, setMuted as saveMuted, getFragments, isBlessingUnlocked, unlockBlessing as saveUnlockBlessing } from './systems/save.js';
 
 const canvas = document.getElementById('gameCanvas');
@@ -56,20 +57,31 @@ function resetGame() {
 
 function startGame() {
     initAudio();
+    initMusic(getAudioContext());
+    if (!isMuted()) {
+        startMusic();
+    }
     playSound('start');
     resetGame();
     gameState = 'playing';
 }
 
+function getPolygonRadius() {
+    // Shrinking polygon: 5% smaller each stage
+    const shrinkFactor = 1 - (currentStage * 0.05);
+    return POLYGON_RADIUS * shrinkFactor;
+}
+
 function getPolygonVertices() {
     const vertices = [];
     const angleOffset = -Math.PI / 2 + polygonRotation;
+    const radius = getPolygonRadius();
 
     for (let i = 0; i < sides; i++) {
         const angle = angleOffset + (i * 2 * Math.PI / sides);
         vertices.push({
-            x: centerX + POLYGON_RADIUS * Math.cos(angle),
-            y: centerY + POLYGON_RADIUS * Math.sin(angle)
+            x: centerX + radius * Math.cos(angle),
+            y: centerY + radius * Math.sin(angle)
         });
     }
     return vertices;
@@ -194,15 +206,35 @@ function drawHUD() {
     ctx.fillText(`${Math.round(corruption)}%`, CANVAS_SIZE - 20, 30);
 
     const barWidth = 100;
+    const barX = CANVAS_SIZE - 20 - barWidth;
+
+    // Corruption bar background
     ctx.fillStyle = 'rgba(255,255,255,0.1)';
-    ctx.fillRect(CANVAS_SIZE - 20 - barWidth, 38, barWidth, 6);
+    ctx.fillRect(barX, 38, barWidth, 6);
+
+    // Corruption floor indicator (red zone you can't heal past)
+    const floor = getCorruptionFloor(currentStage);
+    if (floor > 0) {
+        ctx.fillStyle = 'rgba(255, 50, 50, 0.3)';
+        ctx.fillRect(barX, 38, (floor / 100) * barWidth, 6);
+    }
+
+    // Current corruption level
     ctx.fillStyle = corruption > 80 ? COLORS.danger : corruption > 50 ? COLORS.warning : COLORS.corruption;
-    ctx.fillRect(CANVAS_SIZE - 20 - barWidth, 38, (corruption / 100) * barWidth, 6);
+    ctx.fillRect(barX, 38, (corruption / 100) * barWidth, 6);
 
     // Form name
     ctx.fillStyle = 'rgba(255,255,255,0.5)';
     ctx.font = '400 10px Orbitron, sans-serif';
     ctx.fillText(stage.formName, CANVAS_SIZE - 20, 60);
+
+    // Multi-target indicator
+    if (target.requiredHits > 1) {
+        ctx.textAlign = 'center';
+        ctx.font = '700 12px Orbitron, sans-serif';
+        ctx.fillStyle = COLORS.secondary;
+        ctx.fillText(`TARGETS: ${target.currentHits}/${target.requiredHits}`, centerX, CANVAS_SIZE - 50);
+    }
 
     // Target timer
     const timerWidth = 200;
@@ -583,7 +615,7 @@ function drawEndScreen(victory) {
 
     ctx.font = '700 14px Orbitron, sans-serif';
     ctx.fillStyle = color;
-    ctx.fillText('PLAY AGAIN', centerX, btnY + 28);
+    ctx.fillText('MAIN MENU', centerX, btnY + 28);
 
     // Store button bounds
     drawEndScreen.btnBounds = { x: btnX, y: btnY, w: btnWidth, h: btnHeight };
@@ -591,6 +623,7 @@ function drawEndScreen(victory) {
 
 function handleDefeat() {
     gameState = 'defeat';
+    stopMusic();
     playSound('defeat');
     const { essence, maxCombo } = getEssence();
     const { clutchSaves } = getCorruption();
@@ -600,6 +633,7 @@ function handleDefeat() {
 function evolve() {
     if (currentStage >= STAGES.length - 1) {
         gameState = 'victory';
+        stopMusic();
         createBurstParticles(centerX, centerY, 50, COLORS.target);
         triggerScreenShake(15);
         triggerFlash(COLORS.target);
@@ -655,7 +689,12 @@ function isInBounds(x, y, bounds) {
 function toggleMute() {
     const newMuted = !isMuted();
     setMuted(newMuted);
+    setMusicMuted(newMuted);
     saveMuted(newMuted);
+    // Start music if unmuting during gameplay
+    if (!newMuted && gameState === 'playing') {
+        startMusic();
+    }
 }
 
 function handleInput(clientX, clientY) {
@@ -703,10 +742,10 @@ function handleInput(clientX, clientY) {
         return;
     }
 
-    // End screen
+    // End screen - return to main menu
     if (gameState === 'victory' || gameState === 'defeat') {
         if (isInBounds(x, y, drawEndScreen.btnBounds)) {
-            startGame();
+            gameState = 'start';
         }
         return;
     }
@@ -781,9 +820,9 @@ function checkBallEscape() {
         const dy = ball.y - centerY;
         const dist = Math.sqrt(dx * dx + dy * dy);
 
-        if (dist > POLYGON_RADIUS + 35) {
+        if (dist > getPolygonRadius() + 35) {
             const escapeAmount = hasBlessing('Twin Essence') ? 20 : CORRUPTION.ballEscape;
-            const result = addCorruption(escapeAmount);
+            const result = addCorruption(escapeAmount, true); // isMiss = true for penalty escalation
             breakCombo();
             playSound('escape');
 
@@ -829,6 +868,10 @@ function update() {
         console.log('SECOND WIND!');
     }
 
+    // Update music based on game state
+    const { value: corruptionValue } = getCorruption();
+    updateMusic(corruptionValue, currentStage);
+
     // Update balls
     const vertices = getPolygonVertices();
     const target = getTarget();
@@ -851,11 +894,13 @@ function update() {
             ball.maxSpeed = BALL.maxSpeed * momentumMultiplier;
         }
 
-        updateBall(ball, centerX, centerY);
+        // Ball acceleration: 10% faster each stage
+        const stageSpeedMultiplier = 1 + (currentStage * 0.1);
+        updateBall(ball, centerX, centerY, stageSpeedMultiplier);
     });
 
     checkBallEscape();
-    updateCombo();
+    updateCombo(currentStage);  // Combo pressure: faster decay in later stages
     updateParticles();
     updateFloatingTexts();
     updateComboPulse();
@@ -878,6 +923,7 @@ function update() {
                 echoCounter++;
                 triggerFlash(COLORS.target);
                 playSound('absorb', getEssence().combo);
+                pulseMusic();
 
                 // Reset momentum on target hit
                 if (hasBlessing('Momentum')) {
@@ -888,7 +934,7 @@ function update() {
                     currentStage, target.timer, target.duration
                 );
                 addEssence(gained);
-                const { clutchSave } = reduceCorruption(healAmount);
+                const { clutchSave } = reduceCorruption(healAmount, currentStage);  // Corruption floor per stage
 
                 // Floating score popup
                 addFloatingText(collision.x, collision.y - 10, `+${gained}`, COLORS.target, 16);
@@ -916,6 +962,9 @@ function update() {
                     addFloatingText(collision.x + 30, collision.y, `ECHO +${bonusEssence}`, COLORS.secondary, 12);
                 }
 
+                // Multi-target: check if all required hits completed
+                const allHitsComplete = registerTargetHit();
+
                 // Check evolution
                 const { stageEssence } = getEssence();
                 if (stageEssence >= STAGES[currentStage].targetEssence) {
@@ -923,7 +972,15 @@ function update() {
                     return;
                 }
 
-                spawnTarget(sides, currentStage);
+                if (allHitsComplete) {
+                    // All hits done - spawn fresh target
+                    spawnTarget(sides, currentStage);
+                } else {
+                    // More hits needed - move target but keep timer
+                    spawnTarget(sides, currentStage, true);  // keepHits = true
+                    const { requiredHits, currentHits } = getTarget();
+                    addFloatingText(collision.x, collision.y - 70, `${currentHits}/${requiredHits}`, COLORS.secondary, 12);
+                }
             } else {
                 // Wrong edge penalty
                 addCorruption(CORRUPTION.wrongEdge);
@@ -939,14 +996,17 @@ function update() {
 
     const targetResult = updateTarget();
     if (targetResult.expired) {
-        const result = addCorruption(CORRUPTION.targetMiss);
+        const result = addCorruption(CORRUPTION.targetMiss, true);  // isMiss = true for penalty escalation
         breakCombo();
         playSound('miss');
 
-        // Show miss feedback at target location
+        // Show miss feedback at target location with escalating penalty info
         const targetMid = getTargetMidpoint();
         if (targetMid) {
-            addFloatingText(targetMid.x, targetMid.y, 'MISS', COLORS.danger, 14);
+            const penaltyText = result.penaltyAmount > CORRUPTION.targetMiss
+                ? `MISS -${result.penaltyAmount}%`
+                : 'MISS';
+            addFloatingText(targetMid.x, targetMid.y, penaltyText, COLORS.danger, 14);
         }
         if (result.secondWind) {
             playSound('clutch');
@@ -980,7 +1040,8 @@ function draw() {
         drawUnlockScreen();
     } else {
         // Center glow (behind polygon)
-        drawCenterGlow(ctx, centerX, centerY, POLYGON_RADIUS * 1.2, corruptionLevel);
+        const bassLevel = getBassLevel();
+        drawCenterGlow(ctx, centerX, centerY, POLYGON_RADIUS * 1.2, corruptionLevel, bassLevel);
 
         drawPolygon();
         drawParticles(ctx);
