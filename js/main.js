@@ -5,8 +5,10 @@ import { checkBallCollision } from './physics.js';
 import { getTarget, spawnTarget, updateTarget } from './systems/target.js';
 import { getCorruption, resetCorruption, addCorruption, reduceCorruption, updatePassiveCorruption } from './systems/corruption.js';
 import { getEssence, resetEssence, resetStageEssence, addEssence, calculateHitReward, updateCombo, breakCombo } from './systems/essence.js';
-import { getActiveBlessings, resetBlessings, hasBlessing, addBlessing, getRandomBlessingChoices } from './systems/blessings.js';
-import { getScreenShake, triggerScreenShake, updateScreenShake, triggerFlash, updateFlash, drawFlash, resetEffects } from './rendering/effects.js';
+import { getActiveBlessings, resetBlessings, hasBlessing, addBlessing, getRandomBlessingChoices, setUnlockedBlessings } from './systems/blessings.js';
+import { getScreenShake, triggerScreenShake, updateScreenShake, triggerFlash, updateFlash, drawFlash, resetEffects, initStars, drawStars, drawVignette, drawCenterGlow, addFloatingText, updateFloatingTexts, drawFloatingTexts } from './rendering/effects.js';
+import { initAudio, playSound, setMuted, isMuted } from './audio.js';
+import { loadSave, getSaveData, endRunSave, getMuted, setMuted as saveMuted } from './systems/save.js';
 
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
@@ -24,6 +26,7 @@ let pushCooldown = 0;
 let time = 0;
 let gameState = 'start'; // start, playing, blessing, victory, defeat
 let blessingChoices = [];
+let fragmentsEarnedThisRun = 0;
 
 // Blessing-related state
 let polygonRotation = 0;
@@ -40,6 +43,7 @@ function resetGame() {
     momentumMultiplier = 1;
     echoCounter = 0;
     blessingChoices = [];
+    fragmentsEarnedThisRun = 0;
 
     resetCorruption();
     resetEssence();
@@ -50,6 +54,8 @@ function resetGame() {
 }
 
 function startGame() {
+    initAudio();
+    playSound('start');
     resetGame();
     gameState = 'playing';
 }
@@ -207,6 +213,15 @@ function drawHUD() {
 
     ctx.fillStyle = timerColor;
     ctx.fillRect(timerX, CANVAS_SIZE - 30, timerWidth * progress, 4);
+
+    // Mute button
+    const muteX = CANVAS_SIZE - 40;
+    const muteY = CANVAS_SIZE - 40;
+    ctx.font = '20px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(255,255,255,0.5)';
+    ctx.fillText(isMuted() ? '🔇' : '🔊', muteX, muteY);
+    drawHUD.muteBounds = { x: muteX - 15, y: muteY - 20, w: 30, h: 30 };
 }
 
 function drawBlessingChoice() {
@@ -316,6 +331,12 @@ function drawStartScreen() {
     ctx.fillStyle = 'rgba(255,255,255,0.5)';
     ctx.fillText('A geometric roguelite', centerX, 215);
 
+    // Fragments display
+    const save = getSaveData();
+    ctx.font = '700 14px Orbitron, sans-serif';
+    ctx.fillStyle = COLORS.secondary;
+    ctx.fillText(`◇ ${save.fragments} VOID FRAGMENTS`, centerX, 250);
+
     // Instructions
     ctx.font = '400 12px Orbitron, sans-serif';
     ctx.fillStyle = 'rgba(255,255,255,0.4)';
@@ -342,6 +363,14 @@ function drawStartScreen() {
     ctx.fillStyle = COLORS.target;
     ctx.fillText('BEGIN', centerX, btnY + 32);
 
+    // Mute button
+    const muteX = CANVAS_SIZE - 40;
+    const muteY = 40;
+    ctx.font = '24px sans-serif';
+    ctx.fillStyle = 'rgba(255,255,255,0.5)';
+    ctx.fillText(isMuted() ? '🔇' : '🔊', muteX, muteY);
+    drawStartScreen.muteBounds = { x: muteX - 15, y: muteY - 20, w: 30, h: 30 };
+
     // Store button bounds for click detection
     drawStartScreen.btnBounds = { x: btnX, y: btnY, w: btnWidth, h: btnHeight };
 }
@@ -353,29 +382,34 @@ function drawEndScreen(victory) {
     ctx.textAlign = 'center';
     ctx.font = '900 36px Orbitron, sans-serif';
     ctx.fillStyle = victory ? COLORS.target : COLORS.danger;
-    ctx.fillText(victory ? 'TRANSCENDENCE' : 'DISSOLVED', centerX, centerY - 60);
+    ctx.fillText(victory ? 'TRANSCENDENCE' : 'DISSOLVED', centerX, centerY - 80);
 
     ctx.font = '400 14px Crimson Text, serif';
     ctx.fillStyle = 'rgba(255,255,255,0.6)';
     ctx.fillText(
         victory ? 'You have become the Circle. The Void releases you.' : 'The Void consumed you.',
-        centerX, centerY - 20
+        centerX, centerY - 45
     );
+
+    // Fragments earned
+    ctx.font = '700 18px Orbitron, sans-serif';
+    ctx.fillStyle = COLORS.secondary;
+    ctx.fillText(`◇ +${fragmentsEarnedThisRun} FRAGMENTS`, centerX, centerY);
 
     const { essence, maxCombo } = getEssence();
     const { clutchSaves } = getCorruption();
 
     ctx.font = '700 14px Orbitron, sans-serif';
     ctx.fillStyle = '#fff';
-    ctx.fillText(`ESSENCE: ${essence}`, centerX, centerY + 30);
-    ctx.fillText(`MAX COMBO: ${maxCombo}×`, centerX, centerY + 55);
-    ctx.fillText(`CLUTCH SAVES: ${clutchSaves}`, centerX, centerY + 80);
+    ctx.fillText(`ESSENCE: ${essence}`, centerX, centerY + 40);
+    ctx.fillText(`MAX COMBO: ${maxCombo}×`, centerX, centerY + 65);
+    ctx.fillText(`CLUTCH SAVES: ${clutchSaves}`, centerX, centerY + 90);
 
     // Play Again button
     const btnWidth = 180;
     const btnHeight = 45;
     const btnX = centerX - btnWidth / 2;
-    const btnY = centerY + 110;
+    const btnY = centerY + 125;
 
     const color = victory ? COLORS.target : COLORS.primary;
     ctx.fillStyle = `rgba(255,255,255,0.05)`;
@@ -394,12 +428,24 @@ function drawEndScreen(victory) {
     drawEndScreen.btnBounds = { x: btnX, y: btnY, w: btnWidth, h: btnHeight };
 }
 
+function handleDefeat() {
+    gameState = 'defeat';
+    playSound('defeat');
+    const { essence, maxCombo } = getEssence();
+    const { clutchSaves } = getCorruption();
+    fragmentsEarnedThisRun = endRunSave(essence, currentStage, clutchSaves, maxCombo, false);
+}
+
 function evolve() {
     if (currentStage >= STAGES.length - 1) {
         gameState = 'victory';
         createBurstParticles(centerX, centerY, 50, COLORS.target);
         triggerScreenShake(15);
         triggerFlash(COLORS.target);
+        playSound('victory');
+        const { essence, maxCombo } = getEssence();
+        const { clutchSaves } = getCorruption();
+        fragmentsEarnedThisRun = endRunSave(essence, currentStage, clutchSaves, maxCombo, true);
         console.log('VICTORY!');
         return;
     }
@@ -413,6 +459,7 @@ function evolve() {
     createBurstParticles(centerX, centerY, 35, COLORS.target);
     triggerScreenShake(10);
     triggerFlash(COLORS.target);
+    playSound('evolve');
 
     blessingChoices = getRandomBlessingChoices(3);
     if (blessingChoices.length > 0) {
@@ -428,6 +475,7 @@ function selectBlessing(index) {
 
     const blessing = blessingChoices[index];
     addBlessing(blessing);
+    playSound('select');
     console.log(`Selected: ${blessing.name}`);
 
     // Twin Essence: add second ball
@@ -443,6 +491,12 @@ function isInBounds(x, y, bounds) {
     return bounds && x >= bounds.x && x <= bounds.x + bounds.w && y >= bounds.y && y <= bounds.y + bounds.h;
 }
 
+function toggleMute() {
+    const newMuted = !isMuted();
+    setMuted(newMuted);
+    saveMuted(newMuted);
+}
+
 function handleInput(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
     const scaleX = canvas.width / rect.width;
@@ -452,6 +506,10 @@ function handleInput(clientX, clientY) {
 
     // Start screen
     if (gameState === 'start') {
+        if (isInBounds(x, y, drawStartScreen.muteBounds)) {
+            toggleMute();
+            return;
+        }
         if (isInBounds(x, y, drawStartScreen.btnBounds)) {
             startGame();
         }
@@ -485,6 +543,12 @@ function handleInput(clientX, clientY) {
         return;
     }
 
+    // Check mute button during gameplay
+    if (isInBounds(x, y, drawHUD.muteBounds)) {
+        toggleMute();
+        return;
+    }
+
     if (pushCooldown > 0 || gameState !== 'playing') return;
 
     balls.forEach(ball => {
@@ -512,6 +576,7 @@ function handleInput(clientX, clientY) {
         }
     });
 
+    playSound('push');
     pushCooldown = BALL.pushCooldown;
 }
 
@@ -533,8 +598,10 @@ function checkBallEscape() {
             const escapeAmount = hasBlessing('Twin Essence') ? 20 : CORRUPTION.ballEscape;
             const result = addCorruption(escapeAmount);
             breakCombo();
+            playSound('escape');
 
             if (result.secondWind) {
+                playSound('clutch');
                 console.log('SECOND WIND!');
             }
 
@@ -568,7 +635,7 @@ function update() {
     // Passive corruption
     const corruptionResult = updatePassiveCorruption(currentStage);
     if (corruptionResult.dead) {
-        gameState = 'defeat';
+        handleDefeat();
         return;
     }
     if (corruptionResult.secondWind) {
@@ -603,6 +670,7 @@ function update() {
     checkBallEscape();
     updateCombo();
     updateParticles();
+    updateFloatingTexts();
     updateScreenShake();
     updateFlash();
 
@@ -621,6 +689,7 @@ function update() {
             if (isTargetHit) {
                 echoCounter++;
                 triggerFlash(COLORS.target);
+                playSound('absorb', getEssence().combo);
 
                 // Reset momentum on target hit
                 if (hasBlessing('Momentum')) {
@@ -633,18 +702,27 @@ function update() {
                 addEssence(gained);
                 const { clutchSave } = reduceCorruption(healAmount);
 
-                let msg = `+${gained} (×${combo})`;
-                if (lastSecond) msg += ' LAST SECOND!';
-                if (isCritical) msg += ' CRIT!';
-                if (clutchSave) msg += ' CLUTCH!';
-                console.log(msg);
+                // Floating score popup
+                addFloatingText(collision.x, collision.y - 10, `+${gained}`, COLORS.target, 16);
+                if (combo > 1) {
+                    addFloatingText(collision.x, collision.y - 30, `×${combo}`, COLORS.primary, 12);
+                }
+                if (lastSecond) {
+                    addFloatingText(collision.x, collision.y - 50, 'LAST SECOND!', COLORS.warning, 11);
+                }
+                if (isCritical) {
+                    addFloatingText(collision.x, collision.y - 50, 'CRIT!', COLORS.primary, 14);
+                }
+                if (clutchSave) {
+                    addFloatingText(centerX, centerY - 80, 'CLUTCH!', COLORS.danger, 18);
+                }
 
                 // Echo Strike: every 3rd hit triggers adjacent segment bonus
                 if (hasBlessing('Echo Strike') && echoCounter >= 3) {
                     echoCounter = 0;
                     const bonusEssence = Math.floor(gained * 0.3);
                     addEssence(bonusEssence);
-                    console.log(`ECHO! +${bonusEssence}`);
+                    addFloatingText(collision.x + 30, collision.y, `ECHO +${bonusEssence}`, COLORS.secondary, 12);
                 }
 
                 // Check evolution
@@ -660,6 +738,7 @@ function update() {
                 if (hasBlessing('Healing Aura')) {
                     reduceCorruption(1);
                 }
+                playSound('bounce', sides);
             }
         }
     });
@@ -668,9 +747,19 @@ function update() {
     if (targetResult.expired) {
         const result = addCorruption(CORRUPTION.targetMiss);
         breakCombo();
-        if (result.secondWind) console.log('SECOND WIND!');
+        playSound('miss');
+
+        // Show miss feedback at target location
+        const targetMid = getTargetMidpoint();
+        if (targetMid) {
+            addFloatingText(targetMid.x, targetMid.y, 'MISS', COLORS.danger, 14);
+        }
+        if (result.secondWind) {
+            playSound('clutch');
+            addFloatingText(centerX, centerY, 'SECOND WIND!', COLORS.target, 20);
+        }
         if (result.dead) {
-            gameState = 'defeat';
+            handleDefeat();
             return;
         }
         spawnTarget(sides, currentStage);
@@ -679,6 +768,8 @@ function update() {
 
 function draw() {
     const shake = getScreenShake();
+    const { value: corruption } = getCorruption();
+    const corruptionLevel = corruption / 100;
 
     ctx.save();
     ctx.translate(shake.x, shake.y);
@@ -686,13 +777,23 @@ function draw() {
     ctx.fillStyle = COLORS.bg;
     ctx.fillRect(-10, -10, canvas.width + 20, canvas.height + 20);
 
+    // Background stars (always visible)
+    drawStars(ctx, time);
+
     if (gameState === 'start') {
         drawStartScreen();
     } else {
+        // Center glow (behind polygon)
+        drawCenterGlow(ctx, centerX, centerY, POLYGON_RADIUS * 1.2, corruptionLevel);
+
         drawPolygon();
         drawParticles(ctx);
         balls.forEach(ball => drawBall(ctx, ball));
+        drawFloatingTexts(ctx);
         drawFlash(ctx, canvas.width, canvas.height, centerX, centerY);
+
+        // Vignette (on top of gameplay)
+        drawVignette(ctx, canvas.width, canvas.height, centerX, centerY, corruptionLevel);
 
         if (gameState === 'blessing') {
             drawBlessingChoice();
@@ -719,5 +820,15 @@ canvas.addEventListener('touchstart', e => {
 });
 document.addEventListener('keydown', handleKeyPress);
 
-console.log('POLYMORPH - Click BEGIN to start');
-gameLoop();
+// Initialize
+function init() {
+    loadSave();
+    const save = getSaveData();
+    setUnlockedBlessings(save.unlocked);
+    setMuted(getMuted());
+    initStars(CANVAS_SIZE, CANVAS_SIZE);
+    console.log('POLYMORPH - Click BEGIN to start');
+    gameLoop();
+}
+
+init();

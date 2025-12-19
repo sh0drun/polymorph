@@ -1,5 +1,99 @@
 let screenShake = { x: 0, y: 0, intensity: 0 };
 let flash = { color: null, opacity: 0 };
+let stars = [];
+let floatingTexts = [];
+
+// Initialize stars
+export function initStars(width, height, count = 70) {
+    stars = [];
+    for (let i = 0; i < count; i++) {
+        stars.push({
+            x: Math.random() * width,
+            y: Math.random() * height,
+            size: Math.random() * 1.5 + 0.3,
+            baseOpacity: Math.random() * 0.3 + 0.1,
+            twinkleSpeed: Math.random() * 0.03 + 0.01,
+            twinklePhase: Math.random() * Math.PI * 2
+        });
+    }
+}
+
+export function drawStars(ctx, time) {
+    stars.forEach(star => {
+        const twinkle = Math.sin(time * star.twinkleSpeed + star.twinklePhase) * 0.5 + 0.5;
+        const opacity = star.baseOpacity * (0.5 + twinkle * 0.5);
+        ctx.beginPath();
+        ctx.arc(star.x, star.y, star.size, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(255, 255, 255, ${opacity})`;
+        ctx.fill();
+    });
+}
+
+export function drawVignette(ctx, width, height, centerX, centerY, corruptionLevel = 0) {
+    const vignette = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, width * 0.55);
+    vignette.addColorStop(0, 'transparent');
+
+    const r = corruptionLevel > 0.5 ? 50 : 0;
+    const intensity = 0.4 + corruptionLevel * 0.3;
+    vignette.addColorStop(1, `rgba(${r}, 0, 0, ${intensity})`);
+
+    ctx.fillStyle = vignette;
+    ctx.fillRect(0, 0, width, height);
+}
+
+export function drawCenterGlow(ctx, centerX, centerY, radius, corruptionLevel = 0) {
+    const gradient = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, radius);
+
+    const r = corruptionLevel > 0.5 ? 80 : 107;
+    const g = corruptionLevel > 0.5 ? 0 : 139;
+    const b = corruptionLevel > 0.5 ? 40 : 255;
+    const intensity = 0.04 + corruptionLevel * 0.04;
+
+    gradient.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${intensity})`);
+    gradient.addColorStop(1, 'transparent');
+
+    ctx.fillStyle = gradient;
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
+    ctx.fill();
+}
+
+// Floating text system
+export function addFloatingText(x, y, text, color = '#fff', size = 14) {
+    floatingTexts.push({
+        x, y,
+        text,
+        color,
+        size,
+        life: 1,
+        vy: -1.5
+    });
+}
+
+export function updateFloatingTexts() {
+    floatingTexts = floatingTexts.filter(ft => {
+        ft.y += ft.vy;
+        ft.vy *= 0.98;
+        ft.life -= 0.02;
+        return ft.life > 0;
+    });
+}
+
+export function drawFloatingTexts(ctx) {
+    floatingTexts.forEach(ft => {
+        ctx.font = `700 ${ft.size}px Orbitron, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.fillStyle = ft.color.replace(')', `, ${ft.life})`).replace('rgb', 'rgba');
+        if (!ft.color.includes('rgb')) {
+            // Hex color
+            const r = parseInt(ft.color.slice(1, 3), 16);
+            const g = parseInt(ft.color.slice(3, 5), 16);
+            const b = parseInt(ft.color.slice(5, 7), 16);
+            ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${ft.life})`;
+        }
+        ctx.fillText(ft.text, ft.x, ft.y);
+    });
+}
 
 export function getScreenShake() {
     return screenShake;
