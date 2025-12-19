@@ -13,16 +13,16 @@ export const COLORS = {
 };
 
 // Stage progression: Triangle(3) -> Decagon(10)
-// Rebalanced: smoother difficulty curve for late game
+// Aggressive balance: corruption is a real threat
 export const STAGES = [
-    { name: 'AWAKENING', sides: 3, formName: 'Triangle', targetEssence: 350, targetDuration: 420, corruptionRate: 0.018 },
-    { name: 'STABILITY', sides: 4, formName: 'Square', targetEssence: 700, targetDuration: 400, corruptionRate: 0.02 },
-    { name: 'HARMONY', sides: 5, formName: 'Pentagon', targetEssence: 1100, targetDuration: 380, corruptionRate: 0.022 },
-    { name: 'BALANCE', sides: 6, formName: 'Hexagon', targetEssence: 1600, targetDuration: 370, corruptionRate: 0.022 },
-    { name: 'MYSTERY', sides: 7, formName: 'Heptagon', targetEssence: 2200, targetDuration: 360, corruptionRate: 0.024 },
-    { name: 'POWER', sides: 8, formName: 'Octagon', targetEssence: 2900, targetDuration: 350, corruptionRate: 0.025 },
-    { name: 'COMPLETION', sides: 9, formName: 'Nonagon', targetEssence: 3700, targetDuration: 340, corruptionRate: 0.027 },
-    { name: 'TRANSCENDENCE', sides: 10, formName: 'Decagon', targetEssence: 4500, targetDuration: 330, corruptionRate: 0.028 }
+    { name: 'AWAKENING', sides: 3, formName: 'Triangle', targetEssence: 350, targetDuration: 400, corruptionRate: 0.035 },
+    { name: 'STABILITY', sides: 4, formName: 'Square', targetEssence: 700, targetDuration: 380, corruptionRate: 0.04 },
+    { name: 'HARMONY', sides: 5, formName: 'Pentagon', targetEssence: 1100, targetDuration: 360, corruptionRate: 0.045 },
+    { name: 'BALANCE', sides: 6, formName: 'Hexagon', targetEssence: 1600, targetDuration: 340, corruptionRate: 0.05 },
+    { name: 'MYSTERY', sides: 7, formName: 'Heptagon', targetEssence: 2200, targetDuration: 320, corruptionRate: 0.055 },
+    { name: 'POWER', sides: 8, formName: 'Octagon', targetEssence: 2900, targetDuration: 300, corruptionRate: 0.06 },
+    { name: 'COMPLETION', sides: 9, formName: 'Nonagon', targetEssence: 3700, targetDuration: 280, corruptionRate: 0.065 },
+    { name: 'TRANSCENDENCE', sides: 10, formName: 'Decagon', targetEssence: 4500, targetDuration: 260, corruptionRate: 0.07 }
 ];
 
 // Blessings: comfort (helper), power (risk/reward), weird (rule changers)
@@ -56,11 +56,12 @@ export const BALL = {
 };
 
 export const CORRUPTION = {
-    targetMiss: 15,
-    ballEscape: 12,
-    baseHeal: 5,
-    comboHealBonus: 2,
-    evolutionHeal: 20,
+    targetMiss: 18,
+    ballEscape: 15,
+    wrongEdge: 5,
+    baseHeal: 3,
+    comboHealBonus: 1,
+    evolutionHeal: 15,
     clutchThresholdHigh: 90,
     clutchThresholdLow: 70
 };

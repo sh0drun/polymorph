@@ -740,9 +740,12 @@ function update() {
 
                 spawnTarget(sides, currentStage);
             } else {
-                // Healing Aura: any wall hit heals
+                // Wrong edge penalty
+                addCorruption(CORRUPTION.wrongEdge);
+
+                // Healing Aura: any wall hit heals (offsets penalty)
                 if (hasBlessing('Healing Aura')) {
-                    reduceCorruption(1);
+                    reduceCorruption(1 + CORRUPTION.wrongEdge);
                 }
                 playSound('bounce', sides);
             }
