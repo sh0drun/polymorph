@@ -1,14 +1,14 @@
-import { CANVAS_SIZE, COLORS, POLYGON_RADIUS, BALL, CORRUPTION, STAGES } from './config.js';
+import { CANVAS_SIZE, COLORS, POLYGON_RADIUS, BALL, CORRUPTION, STAGES, BLESSINGS } from './config.js';
 import { createBall, updateBall, drawBall } from './entities/ball.js';
 import { createParticles, createRipple, createBurstParticles, updateParticles, drawParticles, resetParticles } from './entities/particles.js';
 import { checkBallCollision } from './physics.js';
 import { getTarget, spawnTarget, updateTarget } from './systems/target.js';
 import { getCorruption, resetCorruption, addCorruption, reduceCorruption, updatePassiveCorruption } from './systems/corruption.js';
 import { getEssence, resetEssence, resetStageEssence, addEssence, calculateHitReward, updateCombo, breakCombo } from './systems/essence.js';
-import { getActiveBlessings, resetBlessings, hasBlessing, addBlessing, getRandomBlessingChoices, setUnlockedBlessings } from './systems/blessings.js';
+import { getActiveBlessings, resetBlessings, hasBlessing, addBlessing, getRandomBlessingChoices, setUnlockedBlessings, unlockBlessing } from './systems/blessings.js';
 import { getScreenShake, triggerScreenShake, updateScreenShake, triggerFlash, updateFlash, drawFlash, resetEffects, initStars, drawStars, drawVignette, drawCenterGlow, addFloatingText, updateFloatingTexts, drawFloatingTexts, drawCorruptionPulse, triggerComboPulse, getComboPulse, updateComboPulse } from './rendering/effects.js';
 import { initAudio, playSound, setMuted, isMuted } from './audio.js';
-import { loadSave, getSaveData, endRunSave, getMuted, setMuted as saveMuted } from './systems/save.js';
+import { loadSave, getSaveData, endRunSave, getMuted, setMuted as saveMuted, getFragments, isBlessingUnlocked, unlockBlessing as saveUnlockBlessing } from './systems/save.js';
 
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
@@ -24,7 +24,8 @@ let currentStage = 0;
 let balls = [];
 let pushCooldown = 0;
 let time = 0;
-let gameState = 'start'; // start, playing, blessing, victory, defeat
+let gameState = 'start'; // start, unlock, playing, blessing, victory, defeat
+let unlockScrollY = 0;
 let blessingChoices = [];
 let fragmentsEarnedThisRun = 0;
 
@@ -377,6 +378,162 @@ function drawStartScreen() {
 
     // Store button bounds for click detection
     drawStartScreen.btnBounds = { x: btnX, y: btnY, w: btnWidth, h: btnHeight };
+
+    // Unlock Shop button
+    const shopBtnY = btnY + 65;
+    ctx.fillStyle = 'rgba(196, 79, 255, 0.1)';
+    ctx.strokeStyle = COLORS.secondary;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(btnX, shopBtnY, btnWidth, btnHeight, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.font = '700 16px Orbitron, sans-serif';
+    ctx.fillStyle = COLORS.secondary;
+    ctx.fillText('UNLOCK SHOP', centerX, shopBtnY + 32);
+
+    drawStartScreen.shopBounds = { x: btnX, y: shopBtnY, w: btnWidth, h: btnHeight };
+}
+
+function drawUnlockScreen() {
+    ctx.fillStyle = COLORS.bg;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    drawStars(ctx, time);
+
+    ctx.textAlign = 'center';
+    ctx.font = '700 24px Orbitron, sans-serif';
+    ctx.fillStyle = '#fff';
+    ctx.fillText('BLESSINGS', centerX, 40);
+
+    // Fragments display
+    const fragments = getFragments();
+    ctx.font = '700 14px Orbitron, sans-serif';
+    ctx.fillStyle = COLORS.secondary;
+    ctx.fillText(`◇ ${fragments} VOID FRAGMENTS`, centerX, 65);
+
+    // Group blessings by type
+    const typeOrder = ['comfort', 'power', 'weird'];
+    const typeLabels = { comfort: 'COMFORT', power: 'POWER', weird: 'WEIRD' };
+    const typeColors = {
+        comfort: COLORS.target,
+        power: COLORS.primary,
+        weird: COLORS.secondary
+    };
+
+    const cardWidth = 210;
+    const cardHeight = 80;
+    const cols = 3;
+    const gap = 10;
+    const totalWidth = cols * cardWidth + (cols - 1) * gap;
+    const startX = (CANVAS_SIZE - totalWidth) / 2;
+    let currentY = 95;
+
+    drawUnlockScreen.cardBounds = [];
+
+    typeOrder.forEach(type => {
+        const typeBlessings = BLESSINGS.filter(b => b.type === type);
+        const color = typeColors[type];
+
+        // Type header
+        ctx.textAlign = 'left';
+        ctx.font = '700 11px Orbitron, sans-serif';
+        ctx.fillStyle = color;
+        ctx.fillText(typeLabels[type], startX, currentY);
+        currentY += 15;
+
+        typeBlessings.forEach((blessing, i) => {
+            const col = i % cols;
+            const row = Math.floor(i / cols);
+            const x = startX + col * (cardWidth + gap);
+            const y = currentY + row * (cardHeight + gap);
+
+            const isFree = blessing.cost === undefined;
+            const isUnlocked = isBlessingUnlocked(blessing.id);
+            const canAfford = isFree || fragments >= blessing.cost;
+
+            // Card background
+            if (isFree || isUnlocked) {
+                ctx.fillStyle = 'rgba(107, 255, 180, 0.08)';
+                ctx.strokeStyle = COLORS.target;
+            } else if (canAfford) {
+                ctx.fillStyle = 'rgba(255,255,255,0.05)';
+                ctx.strokeStyle = color;
+            } else {
+                ctx.fillStyle = 'rgba(255,255,255,0.02)';
+                ctx.strokeStyle = 'rgba(255,255,255,0.2)';
+            }
+
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.roundRect(x, y, cardWidth, cardHeight, 6);
+            ctx.fill();
+            ctx.stroke();
+
+            // Icon
+            ctx.font = '20px sans-serif';
+            ctx.textAlign = 'left';
+            ctx.fillStyle = (isFree || isUnlocked || canAfford) ? '#fff' : 'rgba(255,255,255,0.4)';
+            ctx.fillText(blessing.icon, x + 10, y + 25);
+
+            // Name
+            ctx.font = '700 9px Orbitron, sans-serif';
+            ctx.fillText(blessing.name.toUpperCase(), x + 38, y + 22);
+
+            // Description
+            ctx.font = '400 9px Crimson Text, serif';
+            ctx.fillStyle = (isFree || isUnlocked) ? 'rgba(255,255,255,0.6)' : (canAfford ? 'rgba(255,255,255,0.5)' : 'rgba(255,255,255,0.3)');
+
+            // Simple word wrap
+            const words = blessing.desc.split(' ');
+            let line = '';
+            let lineY = y + 40;
+            words.forEach(word => {
+                const test = line + word + ' ';
+                if (ctx.measureText(test).width > cardWidth - 20) {
+                    ctx.fillText(line.trim(), x + 10, lineY);
+                    line = word + ' ';
+                    lineY += 12;
+                } else {
+                    line = test;
+                }
+            });
+            ctx.fillText(line.trim(), x + 10, lineY);
+
+            // Status badge (top right)
+            ctx.textAlign = 'right';
+            ctx.font = '700 9px Orbitron, sans-serif';
+            if (isFree) {
+                ctx.fillStyle = COLORS.target;
+                ctx.fillText('FREE', x + cardWidth - 8, y + 15);
+            } else if (isUnlocked) {
+                ctx.fillStyle = COLORS.target;
+                ctx.fillText('✓', x + cardWidth - 8, y + 15);
+            } else {
+                ctx.fillStyle = canAfford ? COLORS.secondary : 'rgba(255,255,255,0.3)';
+                ctx.fillText(`◇${blessing.cost}`, x + cardWidth - 8, y + 15);
+
+                // Store bounds for purchasable cards
+                drawUnlockScreen.cardBounds.push({
+                    x, y, w: cardWidth, h: cardHeight,
+                    blessing, canAfford
+                });
+            }
+        });
+
+        // Move Y for next type section
+        const rows = Math.ceil(typeBlessings.length / cols);
+        currentY += rows * (cardHeight + gap) + 15;
+    });
+
+    // Back button
+    const backX = 30;
+    const backY = 30;
+    ctx.font = '700 12px Orbitron, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = 'rgba(255,255,255,0.6)';
+    ctx.fillText('← BACK', backX, backY);
+    drawUnlockScreen.backBounds = { x: backX - 10, y: backY - 20, w: 80, h: 30 };
 }
 
 function drawEndScreen(victory) {
@@ -516,6 +673,32 @@ function handleInput(clientX, clientY) {
         }
         if (isInBounds(x, y, drawStartScreen.btnBounds)) {
             startGame();
+            return;
+        }
+        if (isInBounds(x, y, drawStartScreen.shopBounds)) {
+            gameState = 'unlock';
+            return;
+        }
+        return;
+    }
+
+    // Unlock screen
+    if (gameState === 'unlock') {
+        if (isInBounds(x, y, drawUnlockScreen.backBounds)) {
+            gameState = 'start';
+            return;
+        }
+        // Check blessing card clicks
+        if (drawUnlockScreen.cardBounds) {
+            for (const card of drawUnlockScreen.cardBounds) {
+                if (isInBounds(x, y, card) && card.canAfford) {
+                    if (saveUnlockBlessing(card.blessing.id, card.blessing.cost)) {
+                        unlockBlessing(card.blessing.id);
+                        playSound('select');
+                    }
+                    return;
+                }
+            }
         }
         return;
     }
@@ -720,7 +903,9 @@ function update() {
                     addFloatingText(collision.x, collision.y - 50, 'CRIT!', COLORS.primary, 14);
                 }
                 if (clutchSave) {
-                    addFloatingText(centerX, centerY - 80, 'CLUTCH!', COLORS.danger, 18);
+                    addEssence(500);
+                    addFloatingText(centerX, centerY - 80, 'CLUTCH +500!', COLORS.danger, 18);
+                    playSound('clutch');
                 }
 
                 // Echo Strike: every 3rd hit triggers adjacent segment bonus
@@ -791,6 +976,8 @@ function draw() {
 
     if (gameState === 'start') {
         drawStartScreen();
+    } else if (gameState === 'unlock') {
+        drawUnlockScreen();
     } else {
         // Center glow (behind polygon)
         drawCenterGlow(ctx, centerX, centerY, POLYGON_RADIUS * 1.2, corruptionLevel);
