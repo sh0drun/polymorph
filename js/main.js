@@ -28,6 +28,9 @@ let time = 0;
 let gameState = 'start'; // start, unlock, playing, blessing, victory, defeat
 let unlockScrollY = 0;
 let blessingChoices = [];
+let blessingAnimStart = 0; // Animation timer for blessing screen
+let blessingSelectIndex = -1; // Which blessing was selected (-1 = none)
+let blessingSelectTime = 0; // When selection happened
 let fragmentsEarnedThisRun = 0;
 
 // Blessing-related state
@@ -265,27 +268,80 @@ function drawBlessingChoice() {
     ctx.fillStyle = 'rgba(3,3,10,0.95)';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
+    const animTime = time - blessingAnimStart;
+    const isSelecting = blessingSelectIndex >= 0;
+    const selectAnimTime = isSelecting ? time - blessingSelectTime : 0;
+
+    // Check if selection animation is complete
+    if (isSelecting && selectAnimTime > 35) {
+        applySelectedBlessing();
+        return;
+    }
+
+    // Header fade (out if selecting)
+    const headerAlpha = isSelecting
+        ? Math.max(0, 1 - selectAnimTime / 20)
+        : Math.min(1, animTime / 30);
+
     ctx.textAlign = 'center';
     ctx.font = '400 12px Orbitron, sans-serif';
-    ctx.fillStyle = 'rgba(255,255,255,0.4)';
+    ctx.fillStyle = `rgba(255,255,255,${0.4 * headerAlpha})`;
     ctx.fillText('EVOLUTION COMPLETE', centerX, 120);
 
     ctx.font = '700 24px Orbitron, sans-serif';
-    ctx.fillStyle = '#fff';
+    ctx.fillStyle = `rgba(255,255,255,${headerAlpha})`;
     ctx.fillText(`YOU ARE NOW ${STAGES[currentStage].formName.toUpperCase()}`, centerX, 160);
 
     ctx.font = '400 14px Orbitron, sans-serif';
-    ctx.fillStyle = 'rgba(255,255,255,0.6)';
+    ctx.fillStyle = `rgba(255,255,255,${0.6 * headerAlpha})`;
     ctx.fillText('Choose a blessing (press 1, 2, or 3)', centerX, 200);
 
     const cardWidth = 180;
+    const cardHeight = 220;
     const cardGap = 20;
     const totalWidth = cardWidth * 3 + cardGap * 2;
     const startX = (CANVAS_SIZE - totalWidth) / 2;
+    const baseY = 240;
 
     blessingChoices.forEach((blessing, i) => {
-        const x = startX + i * (cardWidth + cardGap);
-        const y = 240;
+        const isSelected = i === blessingSelectIndex;
+
+        // Entry animation (staggered slide up)
+        const cardDelay = i * 10;
+        const cardAnimTime = Math.max(0, animTime - 20 - cardDelay);
+        const cardProgress = Math.min(1, cardAnimTime / 25);
+        const entryEase = 1 - Math.pow(1 - cardProgress, 3);
+
+        // Selection animation
+        let selectProgress = 0;
+        let cardAlpha = entryEase;
+        let scale = 1;
+        let slideOffset = (1 - entryEase) * 80;
+        let extraGlow = 0;
+
+        if (isSelecting) {
+            selectProgress = Math.min(1, selectAnimTime / 25);
+            const selectEase = 1 - Math.pow(1 - selectProgress, 3);
+
+            if (isSelected) {
+                // Selected card: scale up big, glow bright
+                scale = 1 + selectEase * 0.25;
+                extraGlow = selectEase * 50;
+                // Fade out near end
+                if (selectAnimTime > 25) {
+                    cardAlpha = 1 - (selectAnimTime - 25) / 10;
+                }
+            } else {
+                // Non-selected cards: fade out fast and slide down
+                const fadeSpeed = Math.min(1, selectAnimTime / 10);
+                cardAlpha = entryEase * (1 - fadeSpeed);
+                slideOffset += selectEase * 100;
+            }
+        }
+
+        const baseX = startX + i * (cardWidth + cardGap);
+        const x = baseX;
+        const y = baseY + slideOffset;
 
         const typeColors = {
             comfort: COLORS.target,
@@ -294,13 +350,50 @@ function drawBlessingChoice() {
         };
         const color = typeColors[blessing.type];
 
-        ctx.fillStyle = 'rgba(255,255,255,0.03)';
+        ctx.globalAlpha = cardAlpha;
+
+        // Apply scale transform for selected card
+        if (scale !== 1) {
+            ctx.save();
+            const cx = x + cardWidth / 2;
+            const cy = y + cardHeight / 2;
+            ctx.translate(cx, cy);
+            ctx.scale(scale, scale);
+            ctx.translate(-cx, -cy);
+        }
+
+        // Extra glow for selected card
+        if (extraGlow > 0) {
+            ctx.shadowColor = color;
+            ctx.shadowBlur = extraGlow;
+        }
+
+        // Card background - flash bright on selection
+        const bgBrightness = isSelected && isSelecting
+            ? 0.08 + selectProgress * 0.15
+            : 0.03;
+        ctx.fillStyle = `rgba(255,255,255,${bgBrightness})`;
         ctx.strokeStyle = color;
-        ctx.lineWidth = 2;
+        ctx.lineWidth = isSelected && isSelecting ? 4 : 2;
         ctx.beginPath();
-        ctx.roundRect(x, y, cardWidth, 220, 10);
+        ctx.roundRect(x, y, cardWidth, cardHeight, 10);
         ctx.fill();
         ctx.stroke();
+
+        // Add inner glow for selected card
+        if (isSelected && isSelecting && selectProgress > 0) {
+            const glowAlpha = selectProgress * 0.3;
+            const innerGlow = ctx.createRadialGradient(
+                x + cardWidth/2, y + cardHeight/2, 0,
+                x + cardWidth/2, y + cardHeight/2, cardWidth * 0.8
+            );
+            innerGlow.addColorStop(0, `rgba(255,255,255,${glowAlpha})`);
+            innerGlow.addColorStop(1, 'transparent');
+            ctx.fillStyle = innerGlow;
+            ctx.fill();
+        }
+
+        ctx.shadowBlur = 0;
 
         ctx.font = '32px sans-serif';
         ctx.fillStyle = '#fff';
@@ -332,6 +425,12 @@ function drawBlessingChoice() {
         ctx.font = '700 14px Orbitron, sans-serif';
         ctx.fillStyle = color;
         ctx.fillText(`[${i + 1}]`, x + cardWidth / 2, y + 200);
+
+        if (scale !== 1) {
+            ctx.restore();
+        }
+
+        ctx.globalAlpha = 1;
     });
 }
 
@@ -659,6 +758,7 @@ function evolve() {
     blessingChoices = getRandomBlessingChoices(3);
     if (blessingChoices.length > 0) {
         gameState = 'blessing';
+        blessingAnimStart = time;
     }
 
     spawnTarget(sides, currentStage);
@@ -667,10 +767,18 @@ function evolve() {
 
 function selectBlessing(index) {
     if (index < 0 || index >= blessingChoices.length) return;
+    if (blessingSelectIndex >= 0) return; // Already selecting
 
-    const blessing = blessingChoices[index];
-    addBlessing(blessing);
+    blessingSelectIndex = index;
+    blessingSelectTime = time;
     playSound('select');
+}
+
+function applySelectedBlessing() {
+    if (blessingSelectIndex < 0) return;
+
+    const blessing = blessingChoices[blessingSelectIndex];
+    addBlessing(blessing);
     console.log(`Selected: ${blessing.name}`);
 
     // Twin Essence: add second ball
@@ -679,6 +787,7 @@ function selectBlessing(index) {
     }
 
     blessingChoices = [];
+    blessingSelectIndex = -1;
     gameState = 'playing';
 }
 
