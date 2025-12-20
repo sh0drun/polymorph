@@ -1,5 +1,7 @@
 import { CANVAS_SIZE, COLORS, POLYGON_RADIUS, BALL, CORRUPTION, STAGES, BLESSINGS } from './config.js';
 import { createBall, updateBall, drawBall } from './entities/ball.js';
+import { getPolygonRadius, getPolygonVertices, getTargetMidpoint, setPolygonRotation, addPolygonRotation } from './entities/polygon.js';
+import { isInBounds, getCanvasCoords } from './input.js';
 import { createParticles, createRipple, createBurstParticles, updateParticles, drawParticles, resetParticles } from './entities/particles.js';
 import { checkBallCollision } from './physics.js';
 import { getTarget, spawnTarget, updateTarget, registerTargetHit } from './systems/target.js';
@@ -7,6 +9,7 @@ import { getCorruption, resetCorruption, addCorruption, reduceCorruption, update
 import { getEssence, resetEssence, resetStageEssence, addEssence, calculateHitReward, updateCombo, breakCombo } from './systems/essence.js';
 import { getActiveBlessings, resetBlessings, hasBlessing, addBlessing, getRandomBlessingChoices, setUnlockedBlessings, unlockBlessing } from './systems/blessings.js';
 import { getScreenShake, triggerScreenShake, updateScreenShake, triggerFlash, updateFlash, drawFlash, resetEffects, initStars, drawStars, drawVignette, drawCenterGlow, addFloatingText, updateFloatingTexts, drawFloatingTexts, drawCorruptionPulse, triggerComboPulse, getComboPulse, updateComboPulse } from './rendering/effects.js';
+import { drawPolygon, drawHUD } from './rendering/hud.js';
 import { initAudio, playSound, setMuted, isMuted, getAudioContext } from './audio.js';
 import { initMusic, startMusic, stopMusic, updateMusic, pulseMusic, setMusicMuted, getBassLevel } from './music.js';
 import { loadSave, getSaveData, endRunSave, getMuted, setMuted as saveMuted, getFragments, isBlessingUnlocked, unlockBlessing as saveUnlockBlessing } from './systems/save.js';
@@ -34,7 +37,6 @@ let blessingSelectTime = 0; // When selection happened
 let fragmentsEarnedThisRun = 0;
 
 // Blessing-related state
-let polygonRotation = 0;
 let momentumMultiplier = 1;
 let echoCounter = 0;
 
@@ -44,7 +46,7 @@ function resetGame() {
     balls = [createBall(centerX, centerY)];
     pushCooldown = 0;
     time = 0;
-    polygonRotation = 0;
+    setPolygonRotation(0);
     momentumMultiplier = 1;
     echoCounter = 0;
     blessingChoices = [];
@@ -69,200 +71,7 @@ function startGame() {
     gameState = 'playing';
 }
 
-function getPolygonRadius() {
-    // Shrinking polygon: 5% smaller each stage
-    const shrinkFactor = 1 - (currentStage * 0.05);
-    return POLYGON_RADIUS * shrinkFactor;
-}
 
-function getPolygonVertices() {
-    const vertices = [];
-    const angleOffset = -Math.PI / 2 + polygonRotation;
-    const radius = getPolygonRadius();
-
-    for (let i = 0; i < sides; i++) {
-        const angle = angleOffset + (i * 2 * Math.PI / sides);
-        vertices.push({
-            x: centerX + radius * Math.cos(angle),
-            y: centerY + radius * Math.sin(angle)
-        });
-    }
-    return vertices;
-}
-
-function getTargetMidpoint() {
-    const target = getTarget();
-    if (target.segment < 0) return null;
-    const vertices = getPolygonVertices();
-    const v1 = vertices[target.segment];
-    const v2 = vertices[(target.segment + 1) % vertices.length];
-    return { x: (v1.x + v2.x) / 2, y: (v1.y + v2.y) / 2 };
-}
-
-function drawPolygon() {
-    const vertices = getPolygonVertices();
-    const target = getTarget();
-    const { value: corruption } = getCorruption();
-    const corruptionEffect = corruption / 100;
-
-    for (let i = 0; i < vertices.length; i++) {
-        const v1 = vertices[i];
-        const v2 = vertices[(i + 1) % vertices.length];
-        const isTarget = i === target.segment;
-
-        let drawV1 = { ...v1 };
-        let drawV2 = { ...v2 };
-        if (corruptionEffect > 0.3) {
-            const wobble = Math.sin(time * 0.1 + i) * corruptionEffect * 4;
-            drawV1.x += wobble;
-            drawV1.y += wobble;
-        }
-
-        ctx.beginPath();
-        ctx.moveTo(drawV1.x, drawV1.y);
-        ctx.lineTo(drawV2.x, drawV2.y);
-
-        if (isTarget) {
-            const pulse = Math.sin(time * 0.1) * 0.3 + 0.7;
-            const urgency = 1 - (target.timer / target.duration);
-            let color = COLORS.target;
-            if (urgency > 0.8) color = COLORS.danger;
-            else if (urgency > 0.6) color = COLORS.warning;
-
-            ctx.strokeStyle = color;
-            ctx.lineWidth = 6 + Math.sin(time * 0.15) * 2;
-            ctx.shadowColor = color;
-            ctx.shadowBlur = 40 * pulse;
-            ctx.stroke();
-
-            const mx = (drawV1.x + drawV2.x) / 2;
-            const my = (drawV1.y + drawV2.y) / 2;
-            ctx.beginPath();
-            ctx.arc(mx, my, 8 * pulse, 0, Math.PI * 2);
-            ctx.fillStyle = color;
-            ctx.fill();
-        } else {
-            const segmentColor = corruptionEffect > 0.5 ? COLORS.corruption : COLORS.secondary;
-            ctx.strokeStyle = segmentColor;
-            ctx.lineWidth = 2;
-            ctx.shadowColor = corruptionEffect > 0.5 ? COLORS.corruption : COLORS.primary;
-            ctx.shadowBlur = 15;
-            ctx.stroke();
-        }
-        ctx.shadowBlur = 0;
-    }
-
-    vertices.forEach((v, i) => {
-        const pulse = Math.sin(time * 0.04 + i * 0.5) * 0.25 + 1;
-        ctx.beginPath();
-        ctx.arc(v.x, v.y, 3 * pulse, 0, Math.PI * 2);
-        ctx.fillStyle = corruptionEffect > 0.6 ? '#ff6666' : '#fff';
-        ctx.fill();
-    });
-}
-
-function drawHUD() {
-    const { essence, stageEssence, combo } = getEssence();
-    const { value: corruption } = getCorruption();
-    const target = getTarget();
-    const stage = STAGES[currentStage];
-
-    ctx.font = '700 14px Orbitron, sans-serif';
-    ctx.textAlign = 'left';
-
-    ctx.fillStyle = '#fff';
-    ctx.fillText(`ESSENCE: ${essence}`, 20, 30);
-
-    if (combo > 1) {
-        const pulse = getComboPulse();
-        const scale = 1 + pulse * 0.3;
-        const fontSize = Math.round(14 * scale);
-        ctx.font = `700 ${fontSize}px Orbitron, sans-serif`;
-        ctx.fillStyle = COLORS.target;
-        ctx.fillText(`×${combo} COMBO`, 20, 50 + pulse * 2);
-    }
-
-    ctx.fillStyle = 'rgba(255,255,255,0.5)';
-    ctx.font = '400 10px Orbitron, sans-serif';
-    ctx.fillText(`STAGE ${currentStage + 1} - ${stage.name}`, 20, 70);
-
-    // Evolution progress bar
-    const evoProgress = Math.min(1, stageEssence / stage.targetEssence);
-    ctx.fillStyle = 'rgba(255,255,255,0.1)';
-    ctx.fillRect(20, 78, 100, 4);
-    ctx.fillStyle = COLORS.primary;
-    ctx.fillRect(20, 78, 100 * evoProgress, 4);
-
-    // Active blessings
-    const blessings = getActiveBlessings();
-    if (blessings.length > 0) {
-        ctx.font = '16px sans-serif';
-        blessings.forEach((b, i) => {
-            ctx.fillText(b.icon, 20 + i * 24, 110);
-        });
-    }
-
-    // Corruption
-    ctx.textAlign = 'right';
-    ctx.fillStyle = corruption > 50 ? COLORS.danger : COLORS.corruption;
-    ctx.font = '700 12px Orbitron, sans-serif';
-    ctx.fillText(`${Math.round(corruption)}%`, CANVAS_SIZE - 20, 30);
-
-    const barWidth = 100;
-    const barX = CANVAS_SIZE - 20 - barWidth;
-
-    // Corruption bar background
-    ctx.fillStyle = 'rgba(255,255,255,0.1)';
-    ctx.fillRect(barX, 38, barWidth, 6);
-
-    // Corruption floor indicator (red zone you can't heal past)
-    const floor = getCorruptionFloor(currentStage);
-    if (floor > 0) {
-        ctx.fillStyle = 'rgba(255, 50, 50, 0.3)';
-        ctx.fillRect(barX, 38, (floor / 100) * barWidth, 6);
-    }
-
-    // Current corruption level
-    ctx.fillStyle = corruption > 80 ? COLORS.danger : corruption > 50 ? COLORS.warning : COLORS.corruption;
-    ctx.fillRect(barX, 38, (corruption / 100) * barWidth, 6);
-
-    // Form name
-    ctx.fillStyle = 'rgba(255,255,255,0.5)';
-    ctx.font = '400 10px Orbitron, sans-serif';
-    ctx.fillText(stage.formName, CANVAS_SIZE - 20, 60);
-
-    // Multi-target indicator
-    if (target.requiredHits > 1) {
-        ctx.textAlign = 'center';
-        ctx.font = '700 12px Orbitron, sans-serif';
-        ctx.fillStyle = COLORS.secondary;
-        ctx.fillText(`TARGETS: ${target.currentHits}/${target.requiredHits}`, centerX, CANVAS_SIZE - 50);
-    }
-
-    // Target timer
-    const timerWidth = 200;
-    const timerX = (CANVAS_SIZE - timerWidth) / 2;
-    const progress = target.timer / target.duration;
-
-    ctx.fillStyle = 'rgba(255,255,255,0.1)';
-    ctx.fillRect(timerX, CANVAS_SIZE - 30, timerWidth, 4);
-
-    let timerColor = COLORS.target;
-    if (progress < 0.2) timerColor = COLORS.danger;
-    else if (progress < 0.4) timerColor = COLORS.warning;
-
-    ctx.fillStyle = timerColor;
-    ctx.fillRect(timerX, CANVAS_SIZE - 30, timerWidth * progress, 4);
-
-    // Mute button
-    const muteX = CANVAS_SIZE - 40;
-    const muteY = CANVAS_SIZE - 40;
-    ctx.font = '20px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillStyle = 'rgba(255,255,255,0.5)';
-    ctx.fillText(isMuted() ? '🔇' : '🔊', muteX, muteY);
-    drawHUD.muteBounds = { x: muteX - 15, y: muteY - 20, w: 30, h: 30 };
-}
 
 function drawBlessingChoice() {
     ctx.fillStyle = 'rgba(3,3,10,0.95)';
@@ -791,10 +600,6 @@ function applySelectedBlessing() {
     gameState = 'playing';
 }
 
-function isInBounds(x, y, bounds) {
-    return bounds && x >= bounds.x && x <= bounds.x + bounds.w && y >= bounds.y && y <= bounds.y + bounds.h;
-}
-
 function toggleMute() {
     const newMuted = !isMuted();
     setMuted(newMuted);
@@ -807,11 +612,7 @@ function toggleMute() {
 }
 
 function handleInput(clientX, clientY) {
-    const rect = canvas.getBoundingClientRect();
-    const scaleX = canvas.width / rect.width;
-    const scaleY = canvas.height / rect.height;
-    const x = (clientX - rect.left) * scaleX;
-    const y = (clientY - rect.top) * scaleY;
+    const { x, y } = getCanvasCoords(canvas, clientX, clientY);
 
     // Start screen
     if (gameState === 'start') {
@@ -929,7 +730,7 @@ function checkBallEscape() {
         const dy = ball.y - centerY;
         const dist = Math.sqrt(dx * dx + dy * dy);
 
-        if (dist > getPolygonRadius() + 35) {
+        if (dist > getPolygonRadius(currentStage) + 35) {
             const escapeAmount = hasBlessing('Twin Essence') ? 20 : CORRUPTION.ballEscape;
             const result = addCorruption(escapeAmount, true); // isMiss = true for penalty escalation
             breakCombo();
@@ -959,7 +760,7 @@ function update() {
 
     // Chaos Geometry: rotate polygon
     if (hasBlessing('Chaos Geometry')) {
-        polygonRotation += 0.003;
+        addPolygonRotation(0.003);
     }
 
     // Momentum: accelerate over time
@@ -982,9 +783,9 @@ function update() {
     updateMusic(corruptionValue, currentStage);
 
     // Update balls
-    const vertices = getPolygonVertices();
+    const vertices = getPolygonVertices(centerX, centerY, sides, currentStage);
     const target = getTarget();
-    const targetMid = getTargetMidpoint();
+    const targetMid = getTargetMidpoint(vertices, target.segment);
 
     balls.forEach(ball => {
         // Void Magnet: drift toward target
@@ -1110,7 +911,7 @@ function update() {
         playSound('miss');
 
         // Show miss feedback at target location with escalating penalty info
-        const targetMid = getTargetMidpoint();
+        const targetMid = getTargetMidpoint(vertices, target.segment);
         if (targetMid) {
             const penaltyText = result.penaltyAmount > CORRUPTION.targetMiss
                 ? `MISS -${result.penaltyAmount}%`
@@ -1152,7 +953,9 @@ function draw() {
         const bassLevel = getBassLevel();
         drawCenterGlow(ctx, centerX, centerY, POLYGON_RADIUS * 1.2, corruptionLevel, bassLevel);
 
-        drawPolygon();
+        const vertices = getPolygonVertices(centerX, centerY, sides, currentStage);
+        const target = getTarget();
+        drawPolygon(ctx, vertices, target, corruption, time);
         drawParticles(ctx);
         balls.forEach(ball => drawBall(ctx, ball));
         drawFloatingTexts(ctx);
@@ -1169,7 +972,15 @@ function draw() {
         } else if (gameState === 'victory' || gameState === 'defeat') {
             drawEndScreen(gameState === 'victory');
         } else {
-            drawHUD();
+            const { essence, stageEssence, combo } = getEssence();
+            const hudBounds = drawHUD(ctx, {
+                essence, stageEssence, combo, corruption, target,
+                stage: STAGES[currentStage], currentStage,
+                blessings: getActiveBlessings(),
+                corruptionFloor: getCorruptionFloor(currentStage),
+                centerX, isMuted: isMuted()
+            });
+            drawHUD.muteBounds = hudBounds.muteBounds;
         }
     }
 
