@@ -97,7 +97,6 @@ function evolve() {
         const { essence, maxCombo } = getEssence();
         const { clutchSaves } = getCorruption();
         fragmentsEarnedThisRun = endRunSave(essence, currentStage, clutchSaves, maxCombo, true);
-        console.log('VICTORY!');
         return;
     }
 
@@ -119,7 +118,6 @@ function evolve() {
     }
 
     spawnTarget(sides, currentStage);
-    console.log(`EVOLVED to ${STAGES[currentStage].formName}!`);
 }
 
 function selectBlessing(index) {
@@ -136,7 +134,6 @@ function applySelectedBlessing() {
 
     const blessing = blessingChoices[blessingSelectIndex];
     addBlessing(blessing);
-    console.log(`Selected: ${blessing.name}`);
 
     // Twin Essence: add second ball
     if (blessing.name === 'Twin Essence' && balls.length === 1) {
@@ -286,7 +283,6 @@ function checkBallEscape() {
 
             if (result.secondWind) {
                 playSound('clutch');
-                console.log('SECOND WIND!');
             }
 
             // Reset ball
@@ -323,7 +319,7 @@ function update() {
         return;
     }
     if (corruptionResult.secondWind) {
-        console.log('SECOND WIND!');
+        // Second wind activated
     }
 
     // Update music based on game state
@@ -591,7 +587,6 @@ function init() {
     setUnlockedBlessings(save.unlocked);
     setMuted(getMuted());
     initStars(CANVAS_SIZE, CANVAS_SIZE);
-    console.log('POLYMORPH - Click BEGIN to start');
     gameLoop();
 }
 

@@ -35,7 +35,7 @@ export function startMusic() {
     analyser.connect(gainNode);
     gainNode.connect(audioCtx.destination);
 
-    audioElement.play().catch(e => console.log('Music autoplay blocked'));
+    audioElement.play().catch(() => {});
     musicEnabled = true;
 }
 

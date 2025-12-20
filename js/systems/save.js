@@ -21,7 +21,7 @@ export function loadSave() {
             saveData = { ...saveData, ...parsed };
         }
     } catch (e) {
-        console.log('No save data found');
+        // No save data found
     }
 }
 
@@ -29,7 +29,7 @@ export function saveSave() {
     try {
         localStorage.setItem(SAVE_KEY, JSON.stringify(saveData));
     } catch (e) {
-        console.log('Failed to save');
+        // Failed to save
     }
 }
 
