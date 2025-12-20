@@ -49,10 +49,10 @@ export function registerTargetHit() {
     return currentHits >= requiredHits;
 }
 
-export function updateTarget() {
+export function updateTarget(deltaTime = 1) {
     if (targetSegment < 0) return { expired: false };
 
-    targetTimer--;
+    targetTimer -= deltaTime;
 
     if (targetTimer <= 0) {
         return { expired: true, segment: targetSegment };

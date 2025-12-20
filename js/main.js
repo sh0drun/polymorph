@@ -29,6 +29,8 @@ let currentStage = 0;
 let balls = [];
 let pushCooldown = 0;
 let time = 0;
+let lastTime = 0;
+let deltaTime = 1; // Normalized to 60 FPS (1 = normal speed)
 let gameState = 'start'; // start, unlock, playing, blessing, victory, defeat
 let unlockScrollY = 0;
 let blessingChoices = [];
@@ -298,24 +300,24 @@ function checkBallEscape() {
 }
 
 function update() {
-    time++; // Always increment for animations
+    time += deltaTime; // Increment based on frame time for consistent animations
 
     if (gameState !== 'playing') return;
 
-    if (pushCooldown > 0) pushCooldown--;
+    if (pushCooldown > 0) pushCooldown -= deltaTime;
 
     // Chaos Geometry: rotate polygon
     if (hasBlessing('Chaos Geometry')) {
-        addPolygonRotation(0.003);
+        addPolygonRotation(0.003 * deltaTime);
     }
 
     // Momentum: accelerate over time
     if (hasBlessing('Momentum')) {
-        momentumMultiplier += 0.0008;
+        momentumMultiplier += 0.0008 * deltaTime;
     }
 
     // Passive corruption
-    const corruptionResult = updatePassiveCorruption(currentStage);
+    const corruptionResult = updatePassiveCorruption(currentStage, deltaTime);
     if (corruptionResult.dead) {
         handleDefeat();
         return;
@@ -340,8 +342,8 @@ function update() {
             const dy = targetMid.y - ball.y;
             const dist = Math.sqrt(dx * dx + dy * dy);
             if (dist > 0) {
-                ball.vx += (dx / dist) * 0.03;
-                ball.vy += (dy / dist) * 0.03;
+                ball.vx += (dx / dist) * 0.03 * deltaTime;
+                ball.vy += (dy / dist) * 0.03 * deltaTime;
             }
         }
 
@@ -352,16 +354,16 @@ function update() {
 
         // Ball acceleration: 10% faster each stage
         const stageSpeedMultiplier = 1 + (currentStage * 0.1);
-        updateBall(ball, centerX, centerY, stageSpeedMultiplier);
+        updateBall(ball, centerX, centerY, stageSpeedMultiplier, deltaTime);
     });
 
     checkBallEscape();
-    updateCombo(currentStage);  // Combo pressure: faster decay in later stages
-    updateParticles();
-    updateFloatingTexts();
-    updateComboPulse();
-    updateScreenShake();
-    updateFlash();
+    updateCombo(currentStage, deltaTime);  // Combo pressure: faster decay in later stages
+    updateParticles(deltaTime);
+    updateFloatingTexts(deltaTime);
+    updateComboPulse(deltaTime);
+    updateScreenShake(deltaTime);
+    updateFlash(deltaTime);
 
     // Check collisions for each ball
     balls.forEach(ball => {
@@ -450,7 +452,7 @@ function update() {
         }
     });
 
-    const targetResult = updateTarget();
+    const targetResult = updateTarget(deltaTime);
     if (targetResult.expired) {
         const result = addCorruption(CORRUPTION.targetMiss, true);  // isMiss = true for penalty escalation
         breakCombo();
@@ -553,7 +555,23 @@ function draw() {
     ctx.restore();
 }
 
-function gameLoop() {
+function gameLoop(currentTime) {
+    // Handle first frame (no timestamp yet)
+    if (!currentTime) {
+        requestAnimationFrame(gameLoop);
+        return;
+    }
+
+    // Calculate delta time normalized to 60 FPS (deltaTime = 1 at 60fps)
+    if (lastTime === 0) lastTime = currentTime;
+    const elapsed = currentTime - lastTime;
+    deltaTime = elapsed / (1000 / 60); // 1.0 at 60fps, 2.0 at 30fps, 0.5 at 120fps
+
+    // Clamp deltaTime to prevent huge jumps (e.g., when tab is backgrounded)
+    deltaTime = Math.min(deltaTime, 3);
+
+    lastTime = currentTime;
+
     update();
     draw();
     requestAnimationFrame(gameLoop);

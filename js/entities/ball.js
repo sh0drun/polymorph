@@ -11,19 +11,20 @@ export function createBall(x, y) {
     };
 }
 
-export function updateBall(ball, centerX, centerY, stageSpeedMultiplier = 1) {
-    // Apply friction
-    ball.vx *= BALL.friction;
-    ball.vy *= BALL.friction;
+export function updateBall(ball, centerX, centerY, stageSpeedMultiplier = 1, deltaTime = 1) {
+    // Apply friction (use pow for frame-independent decay)
+    const frictionFactor = Math.pow(BALL.friction, deltaTime);
+    ball.vx *= frictionFactor;
+    ball.vy *= frictionFactor;
 
-    // Gravity toward center
+    // Gravity toward center (scale by deltaTime)
     const toCenterX = centerX - ball.x;
     const toCenterY = centerY - ball.y;
     const dist = Math.sqrt(toCenterX * toCenterX + toCenterY * toCenterY);
 
     if (dist > 50) {
-        ball.vx += (toCenterX / dist) * BALL.gravity;
-        ball.vy += (toCenterY / dist) * BALL.gravity;
+        ball.vx += (toCenterX / dist) * BALL.gravity * deltaTime;
+        ball.vy += (toCenterY / dist) * BALL.gravity * deltaTime;
     }
 
     // Maintain minimum speed (scaled by stage)
@@ -31,13 +32,14 @@ export function updateBall(ball, centerX, centerY, stageSpeedMultiplier = 1) {
     const speed = Math.sqrt(ball.vx * ball.vx + ball.vy * ball.vy);
     if (speed < minSpeed) {
         const factor = minSpeed / Math.max(speed, 0.1);
-        ball.vx *= factor * 0.02 + 0.98;
-        ball.vy *= factor * 0.02 + 0.98;
+        const lerp = 1 - Math.pow(0.98, deltaTime);
+        ball.vx *= 1 + (factor - 1) * lerp;
+        ball.vy *= 1 + (factor - 1) * lerp;
     }
 
-    // Move
-    ball.x += ball.vx;
-    ball.y += ball.vy;
+    // Move (scale by deltaTime)
+    ball.x += ball.vx * deltaTime;
+    ball.y += ball.vy * deltaTime;
 
     // Update trail
     ball.trail.push({ x: ball.x, y: ball.y });

@@ -45,19 +45,20 @@ export function createBurstParticles(x, y, count, color) {
     }
 }
 
-export function updateParticles() {
+export function updateParticles(deltaTime = 1) {
     particles = particles.filter(p => {
-        p.x += p.vx;
-        p.y += p.vy;
-        p.vx *= 0.96;
-        p.vy *= 0.96;
-        p.life -= p.decay;
+        p.x += p.vx * deltaTime;
+        p.y += p.vy * deltaTime;
+        const friction = Math.pow(0.96, deltaTime);
+        p.vx *= friction;
+        p.vy *= friction;
+        p.life -= p.decay * deltaTime;
         return p.life > 0;
     });
 
     ripples = ripples.filter(r => {
-        r.radius += 4;
-        r.opacity *= 0.92;
+        r.radius += 4 * deltaTime;
+        r.opacity *= Math.pow(0.92, deltaTime);
         return r.opacity > 0.01;
     });
 }

@@ -76,7 +76,7 @@ export function reduceCorruption(amount, stageIndex = 0) {
     return { clutchSave: false };
 }
 
-export function updatePassiveCorruption(stageIndex) {
+export function updatePassiveCorruption(stageIndex, deltaTime = 1) {
     let rate = STAGES[stageIndex].corruptionRate;
 
     // Blessing modifiers
@@ -84,7 +84,7 @@ export function updatePassiveCorruption(stageIndex) {
     if (hasBlessing('Void Hunger')) rate *= 1.5;
 
     const max = getMaxCorruption();
-    corruption = Math.min(max, corruption + rate);
+    corruption = Math.min(max, corruption + rate * deltaTime);
 
     // Second Wind check
     if (corruption >= max && hasBlessing('Second Wind') && !secondWindUsed) {

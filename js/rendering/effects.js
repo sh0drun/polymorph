@@ -68,9 +68,9 @@ export function getComboPulse() {
     return comboPulse;
 }
 
-export function updateComboPulse() {
+export function updateComboPulse(deltaTime = 1) {
     if (comboPulse > 0) {
-        comboPulse *= 0.85;
+        comboPulse *= Math.pow(0.85, deltaTime);
         if (comboPulse < 0.01) comboPulse = 0;
     }
 }
@@ -106,11 +106,11 @@ export function addFloatingText(x, y, text, color = '#fff', size = 14) {
     });
 }
 
-export function updateFloatingTexts() {
+export function updateFloatingTexts(deltaTime = 1) {
     floatingTexts = floatingTexts.filter(ft => {
-        ft.y += ft.vy;
-        ft.vy *= 0.98;
-        ft.life -= 0.02;
+        ft.y += ft.vy * deltaTime;
+        ft.vy *= Math.pow(0.98, deltaTime);
+        ft.life -= 0.02 * deltaTime;
         return ft.life > 0;
     });
 }
@@ -139,11 +139,11 @@ export function triggerScreenShake(intensity) {
     screenShake.intensity = Math.max(screenShake.intensity, intensity);
 }
 
-export function updateScreenShake() {
+export function updateScreenShake(deltaTime = 1) {
     if (screenShake.intensity > 0.1) {
         screenShake.x = (Math.random() - 0.5) * screenShake.intensity * 1.5;
         screenShake.y = (Math.random() - 0.5) * screenShake.intensity * 1.5;
-        screenShake.intensity *= 0.88;
+        screenShake.intensity *= Math.pow(0.88, deltaTime);
     } else {
         screenShake.x = 0;
         screenShake.y = 0;
@@ -160,9 +160,9 @@ export function triggerFlash(color) {
     flash.opacity = 0.3;
 }
 
-export function updateFlash() {
+export function updateFlash(deltaTime = 1) {
     if (flash.opacity > 0) {
-        flash.opacity *= 0.85;
+        flash.opacity *= Math.pow(0.85, deltaTime);
         if (flash.opacity < 0.01) flash.opacity = 0;
     }
 }
